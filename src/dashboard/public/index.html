@@ -59,6 +59,10 @@
         <rect x="4" y="5" width="16" height="11" rx="1.5" />
         <path d="M2 19h20" />
       </symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24">
+        <path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8" />
+        <path d="M10 12h10M16 8l4 4-4 4" />
+      </symbol>
       <symbol id="i-download" viewBox="0 0 24 24">
         <path d="M12 3v12M7 10l5 5 5-5" />
         <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
@@ -126,6 +130,9 @@
                 <strong id="env-menu-name">Local environment</strong>
                 <span id="env-menu-sub">Rules, activity and settings stay on this machine.</span>
               </div>
+              <button class="env-item" id="logout" type="button" hidden>
+                <svg class="icon"><use href="#i-logout" /></svg>Log out
+              </button>
               <a class="env-item" href="#settings"
                 ><svg class="icon"><use href="#i-settings" /></svg>Settings</a
               >

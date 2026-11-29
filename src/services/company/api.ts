@@ -1,6 +1,8 @@
 import { getSetting, setSetting } from "../../storage/tables/settings";
+import { logout } from "./session";
 
 // Calls to the company server (coding-gateway-service), authenticated with the developer's Supabase tokens.
+// Tokens come from the Supabase OAuth server (browser login) and are refreshed at its token endpoint.
 
 export interface Tokens {
   access_token: string;
@@ -32,18 +34,53 @@ function send(path: string, body: unknown, token?: string): Promise<Response> {
 }
 
 async function parse<T>(res: Response): Promise<T> {
-  const data = (await res.json().catch(() => ({}))) as { detail?: unknown };
+  // Our server answers {detail}, OAuth {error, error_description}, Supabase Auth {error_code, msg}.
+  const body = await res.text().catch(() => "");
+  let data: { detail?: unknown; error?: unknown; error_description?: unknown; error_code?: unknown; msg?: unknown } = {};
+  try {
+    data = JSON.parse(body);
+  } catch {
+    // Not JSON: the raw text is the reason (below).
+  }
   if (!res.ok) {
-    const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail ?? res.statusText);
-    throw Object.assign(new Error(`Server error ${res.status}: ${detail}`), { status: res.status });
+    const code = data.error ?? data.error_code;
+    const text = data.detail ?? data.error_description ?? data.msg;
+    const reason = [code, text]
+      .filter((x) => x !== undefined)
+      .map((x) => (typeof x === "string" ? x : JSON.stringify(x)))
+      .join(": ");
+    const detail = reason || body.trim().slice(0, 200) || res.statusText;
+    throw Object.assign(new Error(`Server error ${res.status}: ${detail}`), { status: res.status, body });
   }
   return data as T;
+}
+
+export async function get<T>(path: string): Promise<T> {
+  return parse<T>(await fetch(serverUrl() + path, { signal: AbortSignal.timeout(3000) }));
+}
+
+/** POST to the OAuth token endpoint (code exchange or refresh), form-encoded as OAuth requires. */
+export async function oauthToken(tokenUrl: string, params: Record<string, string>): Promise<Tokens> {
+  const res = await fetch(tokenUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params).toString(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  return parse<Tokens>(res);
 }
 
 async function refresh(): Promise<string> {
   const refresh_token = getSetting("auth:refresh_token");
   if (!refresh_token) throw new Error("Not logged in. Run: viewtower login");
-  const t = await parse<Tokens>(await send("/client/refresh", { refresh_token }));
+  const token_url = getSetting("auth:token_url");
+  const client_id = getSetting("auth:client_id");
+  if (!token_url || !client_id) {
+    // A session from the old password login: it can't be refreshed at the OAuth server.
+    logout();
+    throw new Error("Session expired. Run: viewtower login");
+  }
+  const t = await oauthToken(token_url, { grant_type: "refresh_token", refresh_token, client_id });
   storeTokens(t);
   return t.access_token;
 }
