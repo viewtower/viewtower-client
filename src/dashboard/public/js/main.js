@@ -112,6 +112,13 @@ function setEnvMenu(open) {
   $("#env").setAttribute("aria-expanded", String(open));
 }
 $("#env").addEventListener("click", () => setEnvMenu($("#env-menu").hidden));
+// Reload: rules, mode and features unlock, and the menu shows the local environment again.
+$("#logout").addEventListener("click", () =>
+  guard(async () => {
+    await api("POST", "/api/logout");
+    location.reload();
+  })
+);
 document.addEventListener("click", (e) => {
   if (!$("#env-menu").hidden && !e.composedPath().includes($(".env-wrap"))) setEnvMenu(false);
 });
@@ -127,6 +134,7 @@ function renderEnv(c) {
   const synced = c.lastSync ? `synced ${fmtTime(c.lastSync)}` : "not synced yet";
   $("#env-name").textContent = $("#env-name").title = c.email ?? "Signed in";
   $("#env-sub").textContent = "Company workspace";
+  $("#logout").hidden = false;
   $("#env-menu-name").textContent = $("#env-menu-name").title = c.email ?? "Signed in";
   $("#env-menu-sub").textContent =
     `Rules and company settings come from your company${c.version !== null ? ` (rules v${c.version}, ${synced})` : ` (${synced})`}.`;

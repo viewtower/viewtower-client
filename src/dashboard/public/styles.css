@@ -436,6 +436,18 @@ nav.menu a.active svg {
   color: var(--text);
   text-decoration: none;
 }
+/* The log out button looks like the links in the menu. */
+button.env-item {
+  width: calc(100% - 12px);
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.env-item[hidden] {
+  display: none;
+}
 .env-item:hover,
 .env-item:focus-visible {
   background: var(--brand-soft);
