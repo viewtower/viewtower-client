@@ -364,7 +364,7 @@ A shortened result always tells the agent what was left out and how to get it. T
 When your company uses [viewtower.ai](https://viewtower.ai), you get an invitation. Connect with:
 
 ```bash
-npx viewtower login                              # opens the browser to log in (password or Google)
+npx viewtower login                              # opens the browser to log in
 npx viewtower init --agent claude --login        # install and log in in one step
 ```
 
