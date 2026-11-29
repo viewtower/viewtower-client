@@ -27,13 +27,7 @@ export async function runInit(args: string[]): Promise<void> {
   deleteSettings("server_url");
   // Order: login (fails → nothing installed), then hooks, then dashboard.
   if (flags.login) {
-    await runLogin(
-      [
-        ...(typeof flags.login === "string" ? ["--email", flags.login] : []),
-        ...(typeof flags.server === "string" ? ["--server", flags.server] : []),
-      ],
-      { dashboard: false }
-    );
+    await runLogin(typeof flags.server === "string" ? ["--server", flags.server] : [], { dashboard: false });
     console.log("");
   }
   // Default: hooks run a fixed copy with node (fast); --installed uses the global command.

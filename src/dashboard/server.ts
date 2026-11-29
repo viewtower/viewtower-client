@@ -50,7 +50,7 @@ import {
 } from "../services/settings";
 import { allowCall, allowOptions, type CallRef } from "../services/tool-security/allow-call";
 import { setUpPipelines } from "../services/pipeline/pipelines";
-import { managed } from "../services/company/session";
+import { logout, managed } from "../services/company/session";
 import { maybeUploadActivity } from "../services/company/sync";
 import { addSetting, getSetting } from "../storage/tables/settings";
 import {
@@ -348,6 +348,11 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       sendJson(res, 200, { ok: true });
       setImmediate(() => options.onStop?.());
       return;
+    }
+
+    if (method === "POST" && path === "/api/logout") {
+      logout();
+      return sendJson(res, 200, { ok: true });
     }
 
     if (method === "GET" && path === "/api/company") {

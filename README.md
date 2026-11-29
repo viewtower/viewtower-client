@@ -364,8 +364,8 @@ A shortened result always tells the agent what was left out and how to get it. T
 When your company uses [viewtower.ai](https://viewtower.ai), you get an invitation. Connect with:
 
 ```bash
-npx viewtower login                    # asks for your email and password
-npx viewtower init --agent claude --login you@company.com   # install and log in in one step
+npx viewtower login                              # opens the browser to log in (password or Google)
+npx viewtower init --agent claude --login        # install and log in in one step
 ```
 
 Once you're logged in:
@@ -387,12 +387,12 @@ Your last synced rules stay as local rules, and you can edit them again.
 Use `npx viewtower`, or `viewtower` if you installed it globally (`npm i -g viewtower`).
 
 ```bash
-viewtower init --agent claude|codex|opencode [--login [email]]  # install the hooks (and log in)
+viewtower init --agent claude|codex|opencode [--login]  # install the hooks (and log in)
 viewtower uninstall --agent claude|codex|opencode               # remove the hooks
 viewtower dashboard [--port 4717] [--no-open]          # open the dashboard
 viewtower dashboard --stop                             # stop the running dashboard
 viewtower report [--base <ref>] [--head <ref>] [--out <folder>]  # AI change report
-viewtower login [--email you@company.com]              # connect to your company
+viewtower login                                        # connect to your company
 viewtower logout                                       # disconnect
 ```
 
