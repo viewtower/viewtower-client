@@ -259,14 +259,24 @@ $("#rule-groups").addEventListener(
     const g = groupOf(form);
     if (form.dataset.act === "add-rule") {
       const data = new FormData(form);
-      const r = await api("POST", "/api/rules", {
-        effect: data.get("effect"),
-        rule: data.get("rule"),
-        note: data.get("note"),
-        groupId: g.id,
-        groupKey: g.key,
-      });
-      toast(r.id ? `Added rule #${r.id}` : `Added to organisation${later(r)}`);
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.classList.add("loading");
+      btn.setAttribute("aria-busy", "true");
+      try {
+        const r = await api("POST", "/api/rules", {
+          effect: data.get("effect"),
+          rule: data.get("rule"),
+          note: data.get("note"),
+          groupId: g.id,
+          groupKey: g.key,
+        });
+        toast(r.id ? `Added rule #${r.id}` : `Added to organisation${later(r)}`);
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove("loading");
+        btn.removeAttribute("aria-busy");
+      }
       await loadRules();
       $(`.rg[data-gid="${g.id}"] .rg-add input[name="rule"]`)?.focus();
       runTest();

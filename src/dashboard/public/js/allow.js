@@ -105,9 +105,19 @@ $("#allow-body").addEventListener(
       const group = $("#allow-body [data-group]").value;
       if (group) body.groupId = Number(group);
       if (group) body.groupKey = current.groups.find((g) => g.id === body.groupId)?.key;
-      const r = await api("POST", `/api/calls/${current.call.id}/allow`, body);
-      const where = orgAdmin() ? "Added to organisation" : "Allowed";
-      toast(`${where}: ${r.rules.join(", ")}${r.synced === false ? ". Applies on next sync." : ""}`);
+      const adds = $$('#allow-body [data-act="exact"], #allow-body [data-act="broad"], #allow-body [data-act="custom"]');
+      adds.forEach((b) => (b.disabled = true));
+      btn.classList.add("loading");
+      btn.setAttribute("aria-busy", "true");
+      try {
+        const r = await api("POST", `/api/calls/${current.call.id}/allow`, body);
+        const where = orgAdmin() ? "Added to organisation" : "Allowed";
+        toast(`${where}: ${r.rules.join(", ")}${r.synced === false ? ". Applies on next sync." : ""}`);
+      } finally {
+        adds.forEach((b) => (b.disabled = false));
+        btn.classList.remove("loading");
+        btn.removeAttribute("aria-busy");
+      }
     }
     dialog.close();
     current.onChange();
