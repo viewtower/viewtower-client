@@ -48,18 +48,10 @@ import {
   type Feature,
   type Mode,
 } from "../services/settings";
-import { allowCall, allowOptions, pickRules, type CallRef } from "../services/tool-security/allow-call";
+import { allowCall, allowOptions, type CallRef } from "../services/tool-security/allow-call";
 import { setUpPipelines } from "../services/pipeline/pipelines";
-import { isAdmin, logout, managed } from "../services/company/session";
+import { logout, managed } from "../services/company/session";
 import { maybeUploadActivity } from "../services/company/sync";
-import {
-  addOrgRules,
-  createOrgGroup,
-  moveOrgRule,
-  removeOrgGroup,
-  removeOrgRule,
-  updateOrgGroup,
-} from "../services/company/org-rules";
 import { addSetting, getSetting } from "../storage/tables/settings";
 import {
   addGroup,
@@ -211,8 +203,6 @@ function stats() {
     modeLocked: companyMode() !== undefined,
     // Logged in: rules, rule groups and the company features can't be changed here (the API refuses).
     rulesLocked: managed(),
-    // Logged in as an admin: rule writes go into the organisation.
-    isAdmin: managed() && isAdmin(),
   };
 }
 
@@ -345,13 +335,13 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
     let m: RegExpMatchArray | null;
 
     // Logged in: rules and features come from the company and can't be changed here (testing a call still works).
-    // An admin writes rules into the organisation, except import and reset, which stay local.
-    const ruleWrite =
+    if (
+      managed() &&
       method !== "GET" &&
       method !== "HEAD" &&
-      /^\/api\/(rules|rule-groups|calls\/\d+\/(allow|remove-deny))/.test(path) &&
-      path !== "/api/rules/test";
-    if (managed() && ruleWrite && (!isAdmin() || /^\/api\/rules\/(import|reset)/.test(path)))
+      /^\/api\/(rules|rule-groups|calls\/\d+\/allow)/.test(path) &&
+      path !== "/api/rules/test"
+    )
       throw new HttpError(403, "Rules are managed by your company.");
 
     if (method === "POST" && path === "/api/stop") {
@@ -444,22 +434,8 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
           throw new HttpError(400, 'mode must be "exact", "broad" or "custom"');
         }
         const group = typeof body.groupId === "number" ? body.groupId : null;
-        if (managed())
-          return sendJson(
-            res,
-            200,
-            await addOrgRules(pickRules(callRef(row), { broad: mode === "broad", custom }), "allow", group, body.groupKey, null)
-          );
         return sendJson(res, 200, allowCall(callRef(row), { broad: mode === "broad", custom, group }));
       }
-    }
-    if (method === "POST" && (m = path.match(/^\/api\/calls\/(\d+)\/remove-deny$/))) {
-      const row = getCall(parseIdParam(m[1]));
-      if (!row) throw new HttpError(404, "Tool call not found");
-      const options = allowOptions(callRef(row));
-      if (options.state !== "denied-by-rule") throw new HttpError(400, "No deny rule blocks this call.");
-      const body = await readBody(req);
-      return sendJson(res, 200, await removeOrgRule(options.rule.id, { rule: body.rule, effect: "deny" }));
     }
 
     if (method === "GET" && path === "/api/rules/export") {
@@ -497,7 +473,6 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       }
       const note = typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
       const groupId = typeof body.groupId === "number" ? body.groupId : null;
-      if (managed()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note));
       return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId) });
     }
     if (method === "POST" && path === "/api/rules/test") {
@@ -513,16 +488,11 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         const body = await readBody(req);
         if (typeof body.enabled !== "boolean" && typeof body.groupId !== "number")
           throw new HttpError(400, "Expected { enabled: boolean } or { groupId: number }");
-        if (managed()) {
-          if (typeof body.enabled === "boolean") throw new HttpError(403, "Rules are managed by your company.");
-          return sendJson(res, 200, await moveOrgRule(id, body, body.groupId as number, body.groupKey));
-        }
         if (typeof body.groupId === "number" && !moveRule(id, body.groupId)) throw new HttpError(404, "Rule not found");
         if (typeof body.enabled === "boolean" && !setRuleEnabled(id, body.enabled)) throw new HttpError(404, "Rule not found");
         return sendJson(res, 200, { ok: true });
       }
       if (method === "DELETE") {
-        if (managed()) return sendJson(res, 200, await removeOrgRule(id, await readBody(req)));
         if (!removeRule(id)) throw new HttpError(404, "Rule not found");
         return sendJson(res, 200, { ok: true });
       }
@@ -534,7 +504,6 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       if (typeof body.title !== "string" || !body.title.trim())
         throw new HttpError(400, 'Expected { title: "...", description? }');
       const description = typeof body.description === "string" ? body.description : null;
-      if (managed()) return sendJson(res, 201, await createOrgGroup(body.title, description));
       return sendJson(res, 201, { id: addGroup(body.title, description, "dashboard") });
     }
     if ((m = path.match(/^\/api\/rule-groups\/(\d+)$/))) {
@@ -545,17 +514,11 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         if (typeof body.title === "string") patch.title = body.title;
         if (typeof body.description === "string" || body.description === null) patch.description = body.description;
         if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
-        if (managed()) {
-          if (patch.enabled !== undefined) throw new HttpError(403, "Rules are managed by your company.");
-          if (!Object.keys(patch).length) throw new HttpError(400, "Expected { title?, description? }");
-          return sendJson(res, 200, await updateOrgGroup(id, body.key, patch));
-        }
         if (!Object.keys(patch).length) throw new HttpError(400, "Expected { title?, description?, enabled? }");
         if (!updateGroup(id, patch)) throw new HttpError(404, "Rule group not found");
         return sendJson(res, 200, { ok: true });
       }
       if (method === "DELETE") {
-        if (managed()) return sendJson(res, 200, await removeOrgGroup(id, (await readBody(req)).key));
         if (!removeGroup(id)) throw new HttpError(404, "Rule group not found");
         return sendJson(res, 200, { ok: true });
       }
@@ -646,12 +609,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         return;
       }
       if (err instanceof HttpError) return sendJson(res, err.status, { error: err.message });
-      // Service errors keep the service's status (e.g. 409 duplicate rule). A service 401 is not this dashboard's
-      // token (the page would forget it), so it is 400. Other errors are the client's.
-      if (err instanceof Error) {
-        const status = (err as { status?: number }).status;
-        return sendJson(res, status && status !== 401 ? status : 400, { error: err.message });
-      }
+      if (err instanceof Error) return sendJson(res, 400, { error: err.message });
       sendJson(res, 500, { error: "Internal error" });
     }
   });

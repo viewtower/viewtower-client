@@ -132,8 +132,3 @@ export function logout(): void {
 export function managed(): boolean {
   return getSetting("auth:refresh_token") !== undefined;
 }
-
-/** Logged in as an admin of the company: may write rules into the organisation. */
-export function isAdmin(): boolean {
-  return getSetting("company:is_admin") === "true";
-}
