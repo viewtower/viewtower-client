@@ -26,8 +26,6 @@ export interface CompanyConfig {
 
 export interface SyncBundle {
   version: number;
-  // Missing on older servers: not an admin.
-  is_admin?: boolean;
   config: CompanyConfig;
   rule_groups: Array<{
     id: string;
@@ -78,7 +76,6 @@ export async function syncNow(hooksInstalled: boolean): Promise<{ version: numbe
     setSetting("company:mode", cfg.enforcement_mode ?? "developers_choice");
     setSetting("company:config", JSON.stringify(cfg));
     setSetting("company:version", String(bundle.version));
-    setSetting("company:is_admin", String(bundle.is_admin === true));
     setSetting("company:last_sync", String(Date.now()));
     return { version: bundle.version, rules: result.added };
   });

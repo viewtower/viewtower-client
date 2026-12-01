@@ -1,13 +1,6 @@
 // Rules page: rule groups (one policy each, with its rules), test box, import/export/defaults.
 import { $, $$, api, esc, guard, state, toast, token } from "./core.js";
-import { fmtTime, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
-
-// An admin's delete goes to the organisation, so the confirm says so.
-const orgNote = () => (orgAdmin() ? "\nRemoves this for all organisation members." : "");
-// An org write the server took but couldn't sync yet shows up here only after the next sync.
-const later = (r) => (r.synced === false ? ". Applies on next sync." : "");
-// Sent with every write: an org write checks the ids still name these (a sync renumbers them).
-const ruleRef = (rule) => ({ rule: rule.rule, effect: rule.effect });
+import { fmtTime, LOCKED_HINT, lockedAttrs } from "./format.js";
 
 // ---------- loading ----------
 export async function loadRules() {
@@ -124,7 +117,7 @@ function groupHtml(g, allGroups) {
         <span class="rg-text"><span class="rg-title">${esc(g.title)}</span>${g.description ? `<span class="rg-desc">${esc(g.description)}</span>` : ""}</span>
       </button>
       <span class="rg-count">${esc(counts)}${g.enabled ? "" : ' · <span class="pill">switched off</span>'}</span>
-      ${orgAdmin() ? "" : `<label class="switch" title="${lock ? LOCKED_HINT : g.enabled ? "Switch off every rule in this group" : "Switch this group on"}"><input type="checkbox" data-act="group-toggle" ${g.enabled ? "checked" : ""} aria-label="Group enabled"${lock}><span></span></label>`}
+      <label class="switch" title="${lock ? LOCKED_HINT : g.enabled ? "Switch off every rule in this group" : "Switch this group on"}"><input type="checkbox" data-act="group-toggle" ${g.enabled ? "checked" : ""} aria-label="Group enabled"${lock}><span></span></label>
     </div>
     ${g.open ? groupBody(g, allGroups, editing) : ""}
   </div>`;
@@ -143,7 +136,7 @@ function groupBody(g, allGroups, editing) {
           .join("")}</td>
         <td class="note-cell">${esc(r.note)}</td>
         <td class="muted">${esc(r.source)}</td>
-        <td>${orgAdmin() ? "" : `<label class="switch"><input type="checkbox" data-act="toggle" ${r.enabled ? "checked" : ""} aria-label="Rule enabled"${lock}><span></span></label>`}</td>
+        <td><label class="switch"><input type="checkbox" data-act="toggle" ${r.enabled ? "checked" : ""} aria-label="Rule enabled"${lock}><span></span></label></td>
         <td class="rule-actions">${
           moveTargets.length
             ? `<select class="sm" data-act="move" aria-label="Move to group"${lock}><option value="">Move to…</option>${moveTargets
@@ -209,15 +202,15 @@ $("#rule-groups").addEventListener(
       renderRules();
     } else if (act === "delete-group") {
       const n = state.rules.filter((r) => r.group_id === g.id).length;
-      if (!confirm(`Delete the group "${g.title}"${n ? ` and its ${n} rule${n === 1 ? "" : "s"}` : ""}?${orgNote()}`)) return;
-      const r = await api("DELETE", `/api/rule-groups/${g.id}`, { key: g.key });
-      toast(`Group deleted${later(r)}`);
+      if (!confirm(`Delete the group "${g.title}"${n ? ` and its ${n} rule${n === 1 ? "" : "s"}` : ""}?`)) return;
+      await api("DELETE", `/api/rule-groups/${g.id}`);
+      toast("Group deleted");
       await loadRules();
     } else if (act === "delete") {
       const rule = ruleOf(el);
-      if (!confirm(`Delete ${rule.effect} rule #${rule.id}: ${rule.rule}?${orgNote()}`)) return;
-      const r = await api("DELETE", `/api/rules/${rule.id}`, ruleRef(rule));
-      toast(`Rule #${rule.id} deleted${later(r)}`);
+      if (!confirm(`Delete ${rule.effect} rule #${rule.id}: ${rule.rule}?`)) return;
+      await api("DELETE", `/api/rules/${rule.id}`);
+      toast(`Rule #${rule.id} deleted`);
       await loadRules();
     }
   })
@@ -242,9 +235,9 @@ $("#rule-groups").addEventListener(
     } else if (el.dataset.act === "move" && el.value) {
       const rule = ruleOf(el);
       const target = state.groups.find((g) => String(g.id) === el.value);
-      const r = await api("PATCH", `/api/rules/${rule.id}`, { ...ruleRef(rule), groupId: target.id, groupKey: target.key });
+      await api("PATCH", `/api/rules/${rule.id}`, { groupId: target.id });
       state.openGroups.add(target.id);
-      toast(`Moved to "${target.title}"${later(r)}`);
+      toast(`Moved to "${target.title}"`);
       await loadRules();
     }
   })
@@ -259,36 +252,21 @@ $("#rule-groups").addEventListener(
     const g = groupOf(form);
     if (form.dataset.act === "add-rule") {
       const data = new FormData(form);
-      const btn = form.querySelector('button[type="submit"]');
-      btn.disabled = true;
-      btn.classList.add("loading");
-      btn.setAttribute("aria-busy", "true");
-      try {
-        const r = await api("POST", "/api/rules", {
-          effect: data.get("effect"),
-          rule: data.get("rule"),
-          note: data.get("note"),
-          groupId: g.id,
-          groupKey: g.key,
-        });
-        toast(r.id ? `Added rule #${r.id}` : `Added to organisation${later(r)}`);
-      } finally {
-        btn.disabled = false;
-        btn.classList.remove("loading");
-        btn.removeAttribute("aria-busy");
-      }
+      const r = await api("POST", "/api/rules", {
+        effect: data.get("effect"),
+        rule: data.get("rule"),
+        note: data.get("note"),
+        groupId: g.id,
+      });
+      toast(`Added rule #${r.id}`);
       await loadRules();
       $(`.rg[data-gid="${g.id}"] .rg-add input[name="rule"]`)?.focus();
       runTest();
     } else if (form.dataset.act === "save-group") {
       const data = new FormData(form);
-      const r = await api("PATCH", `/api/rule-groups/${g.id}`, {
-        title: data.get("title"),
-        description: data.get("description"),
-        key: g.key,
-      });
+      await api("PATCH", `/api/rule-groups/${g.id}`, { title: data.get("title"), description: data.get("description") });
       state.editingGroup = null;
-      toast(`Group saved${later(r)}`);
+      toast("Group saved");
       await loadRules();
     }
   })
@@ -306,11 +284,10 @@ $("#group-new").addEventListener(
   "submit",
   guard(async (e) => {
     e.preventDefault();
-    const r = await api("POST", "/api/rule-groups", {
+    const { id } = await api("POST", "/api/rule-groups", {
       title: $("#group-new-title").value,
       description: $("#group-new-desc").value,
     });
-    const id = r.id;
     showNewGroup(false);
     state.openGroups.add(id);
     setEffect("");
@@ -319,7 +296,7 @@ $("#group-new").addEventListener(
     const el = $(`.rg[data-gid="${id}"]`);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
     el?.querySelector('.rg-add input[name="rule"]')?.focus();
-    toast(`Group created${later(r)}. Now add its rules.`);
+    toast("Group created. Now add its rules.");
   })
 );
 
@@ -547,23 +524,13 @@ export function renderDefaultsBanner() {
   const el = $("#defaults-banner");
   // Company rules replace the defaults, so the managed line takes the banner's place.
   const c = state.company;
-  // Page-level editing buttons; export and the test box stay usable. An admin adds groups in the portal's place, but import and reset stay local.
-  const admin = orgAdmin();
-  for (const id of ["#rules-import", "#rules-reset"]) $(id).hidden = admin;
-  for (const [id, locked] of [
-    ["#rules-import", !!c?.managed],
-    ["#rules-reset", !!c?.managed],
-    ["#group-new-toggle", !!c?.managed && !admin],
-  ]) {
-    $(id).disabled = locked;
+  // Page-level editing buttons; export and the test box stay usable.
+  for (const id of ["#rules-import", "#rules-reset", "#group-new-toggle"]) {
+    $(id).disabled = !!c?.managed;
     $(id).dataset.title ??= $(id).title;
-    $(id).title = locked ? LOCKED_HINT : $(id).dataset.title;
+    $(id).title = c?.managed ? LOCKED_HINT : $(id).dataset.title;
   }
-  if (c?.managed && !admin) $("#group-new").hidden = true;
-  if (admin) {
-    el.innerHTML = `<div class="banner info"><div class="banner-text">Managed by your company · changes apply to the whole organisation</div></div>`;
-    return;
-  }
+  if (c?.managed) $("#group-new").hidden = true;
   if (c?.managed) {
     const synced = c.lastSync ? `synced ${fmtTime(c.lastSync)}` : "not synced yet";
     el.innerHTML = `<div class="banner info"><div class="banner-text">Managed by your company${c.version !== null ? ` · rules v${c.version}` : ""} · ${esc(synced)}. Rules can only be changed in the portal.</div></div>`;
