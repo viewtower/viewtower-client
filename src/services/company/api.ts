@@ -24,11 +24,11 @@ export function storeTokens(t: Tokens, email?: string): void {
   if (email) setSetting("auth:email", email);
 }
 
-function send(path: string, body: unknown, token?: string): Promise<Response> {
+function send(method: string, path: string, body: unknown, token?: string): Promise<Response> {
   return fetch(serverUrl() + path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(3000),
   });
 }
@@ -85,16 +85,20 @@ async function refresh(): Promise<string> {
   return t.access_token;
 }
 
-/** POST JSON. With `auth`, an expired (or rejected) access token is refreshed once and the call retried. */
-export async function post<T>(path: string, body: unknown, auth: boolean): Promise<T> {
-  if (!auth) return parse<T>(await send(path, body));
+/** JSON call. With `auth`, an expired (or rejected) access token is refreshed once and the call retried. */
+export async function request<T>(method: string, path: string, body: unknown, auth: boolean): Promise<T> {
+  if (!auth) return parse<T>(await send(method, path, body));
   let token = getSetting("auth:access_token");
   let refreshed = false;
   if (!token || Number(getSetting("auth:expires_at") ?? 0) < Date.now() + 60_000) {
     token = await refresh();
     refreshed = true;
   }
-  let res = await send(path, body, token);
-  if (res.status === 401 && !refreshed) res = await send(path, body, await refresh());
+  let res = await send(method, path, body, token);
+  if (res.status === 401 && !refreshed) res = await send(method, path, body, await refresh());
   return parse<T>(res);
+}
+
+export function post<T>(path: string, body: unknown, auth: boolean): Promise<T> {
+  return request<T>("POST", path, body, auth);
 }

@@ -43,14 +43,8 @@ export interface AllowResult {
   rules: string[];
 }
 
-/**
- * Adds allow rules for a call no rule covers: the exact suggestion by default, broad or custom on
- * request. They go into the given group, or the group for calls allowed from the activity.
- */
-export function allowCall(
-  call: CallRef,
-  choice: { broad?: boolean; custom?: string[]; group?: number | string | null }
-): AllowResult {
+/** The rule strings a choice adds for this call: the custom lines, else the broad or exact suggestion. */
+export function pickRules(call: CallRef, choice: { broad?: boolean; custom?: string[] }): string[] {
   const options = allowOptions(call);
   if (options.state === "allowed") throw new Error("The current rules already allow this call.");
   if (options.state === "denied-by-rule")
@@ -61,7 +55,18 @@ export function allowCall(
   const rules = choice.custom?.length ? choice.custom : choice.broad ? options.broad : options.exact;
   if (rules.length === 0) throw new Error("There is no suggested rule for this call; enter one yourself.");
   rules.forEach(parseRule);
+  return rules;
+}
 
+/**
+ * Adds allow rules for a call no rule covers: the exact suggestion by default, broad or custom on
+ * request. They go into the given group, or the group for calls allowed from the activity.
+ */
+export function allowCall(
+  call: CallRef,
+  choice: { broad?: boolean; custom?: string[]; group?: number | string | null }
+): AllowResult {
+  const rules = pickRules(call, choice);
   const user = currentUser();
   return transaction(() => {
     const groupId =
