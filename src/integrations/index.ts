@@ -19,6 +19,8 @@ export interface Integration {
   installHooks: typeof claudeSettings.installHooks;
   uninstallHooks: typeof claudeSettings.uninstallHooks;
   hooksInstalled: typeof claudeSettings.hooksInstalled;
+  installPlugin?(): string | undefined;
+  uninstallPlugin?(): void;
   toToolCall(input: unknown): ToolCall;
   preReply(outcome: BeforeToolCall): Record<string, unknown> | undefined;
   postReply(outcome: AfterToolCall): Record<string, unknown> | undefined;
@@ -69,6 +71,19 @@ const integrations: Record<string, Integration> = {
     postReply,
   },
 };
+/** `--agent claude,codex`: each one checked before anything is installed; a repeated name counts once. */
+export function integrationsFor(ids?: string): Integration[] {
+  const list = [
+    ...new Set(
+      (ids ?? "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean)
+    ),
+  ];
+  return list.length ? list.map((id) => integrationFor(id)) : [integrationFor(undefined)];
+}
+
 export function integrationFor(id?: string): Integration {
   if (!id) throw new Error('An explicit "--agent claude|codex|opencode" is required.');
   const integration = Object.hasOwn(integrations, id) ? integrations[id] : undefined;

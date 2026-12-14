@@ -9,9 +9,10 @@ import { checkToolSecurity, type SecurityCheck } from "./tool-security";
 import { gatewayErrorMessage } from "./tool-security/messages";
 import { traceToolCall } from "./trace/handler";
 
-// The gateway workflow, independent of any agent:
+// The gateway workflow, independent of any agent. Mode "off" skips all of it: nothing is checked, recorded,
+// shortened or traced.
 //
-//   before a tool call:  1. tool security (unless mode is "off")   → may block the call
+//   before a tool call:  1. tool security                          → may block the call
 //                        2. log the call
 //   after a tool call:   1. result reduction (feature tokenSavings) → may shrink the result
 //                        2. log result and token figures
@@ -31,17 +32,16 @@ export interface AfterToolCall {
   updatedResponse?: unknown;
 }
 
-const ALLOWED: SecurityCheck = { decision: "allowed", ruleId: null, message: null };
-
 export interface GatewayCapabilities {
   replaceOutput?: boolean;
 }
 
 export function beforeToolCall(call: ToolCall): BeforeToolCall {
   const mode = effectiveMode();
+  if (mode === "off") return {};
 
   // 1. Tool security
-  const check = mode === "off" ? ALLOWED : checkToolSecurity(call, mode);
+  const check = checkToolSecurity(call, mode);
   if (check.decision === "denied") {
     record(call, check);
     return { block: check.message ?? gatewayErrorMessage() };
@@ -71,6 +71,8 @@ export function beforeToolCallFailed(err: unknown): BeforeToolCall {
 }
 
 export function afterToolCall(call: ToolCall, result: ToolResult, capabilities: GatewayCapabilities = {}): AfterToolCall {
+  if (effectiveMode() === "off") return {};
+
   // 1. Result reduction. A broken strategy must never cost the agent its tool output.
   let reduced: ReduceResult | null = null;
   try {

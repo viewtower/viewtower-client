@@ -1,5 +1,7 @@
 import { login, logout, managed } from "../../services/company/session";
+import { uploadActivity } from "../../services/company/activity";
 import { syncNow } from "../../services/company/sync";
+import { integrationFor } from "../../integrations";
 import { getSetting } from "../../storage/tables/settings";
 import { parseArgs } from "../helper/args";
 import { openBrowser, restartDashboard } from "../../dashboard/autostart";
@@ -30,6 +32,15 @@ export async function runLogin(args: string[], { dashboard = true } = {}): Promi
     console.log("  It is retried when the next agent session starts.");
   }
   if (dashboard) await restartDashboard();
+}
+
+/** sync: on demand, what agent sessions and the dashboard do on their own: upload activity, then pull the company content. */
+export async function runSync(): Promise<void> {
+  if (!managed()) return console.log("Not logged in. Run: viewtower login");
+  await uploadActivity();
+  const hooks = ["claude", "codex", "opencode"].some((id) => integrationFor(id).hooksInstalled());
+  const { version, unchanged } = await syncNow(hooks);
+  console.log(`✔ Synced with your company: version ${version}, ${unchanged ? "already up to date" : "updated"}.`);
 }
 
 export function runLogout(): void {

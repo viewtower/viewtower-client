@@ -551,17 +551,21 @@ export function renderDefaultsBanner() {
   const admin = orgAdmin();
   for (const id of ["#rules-import", "#rules-reset"]) $(id).hidden = admin;
   for (const [id, locked] of [
-    ["#rules-import", !!c?.managed],
-    ["#rules-reset", !!c?.managed],
-    ["#group-new-toggle", !!c?.managed && !admin],
+    ["#rules-import", !!c?.rulesManaged],
+    ["#rules-reset", !!c?.rulesManaged],
+    ["#group-new-toggle", !!c?.rulesManaged && !admin],
   ]) {
     $(id).disabled = locked;
     $(id).dataset.title ??= $(id).title;
     $(id).title = locked ? LOCKED_HINT : $(id).dataset.title;
   }
-  if (c?.managed && !admin) $("#group-new").hidden = true;
+  if (c?.rulesManaged && !admin) $("#group-new").hidden = true;
   if (admin) {
     el.innerHTML = `<div class="banner info"><div class="banner-text">Managed by your company · changes apply to the whole organisation</div></div>`;
+    return;
+  }
+  if (c?.managed && !c.rulesManaged) {
+    el.innerHTML = `<div class="banner info"><div class="banner-text">Your company doesn't use rules: they are yours to set here, and no activity is shared with it.</div></div>`;
     return;
   }
   if (c?.managed) {

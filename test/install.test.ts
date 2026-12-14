@@ -1,3 +1,4 @@
+import "./fixtures/isolate"; // before the gateway modules: never the real ~/.viewtower or ~/.claude
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
@@ -141,4 +142,15 @@ test("hooksInstalled is true only while every gateway hook is still registered",
   delete s.hooks.PreToolUse;
   writeFileSync(path, JSON.stringify(s));
   assert.equal(hooksInstalled(path), false);
+});
+
+test("--agent takes a comma list: each name checked, a repeated one counted once", async () => {
+  const { integrationsFor } = await import("../src/integrations");
+  assert.deepEqual(
+    integrationsFor("claude, codex,claude").map((i) => i.name),
+    ["Claude Code", "Codex"]
+  );
+  assert.throws(() => integrationsFor("claude,cursor"), /Unknown agent "cursor"/);
+  assert.throws(() => integrationsFor(","), /explicit "--agent/);
+  assert.throws(() => integrationsFor(undefined), /explicit "--agent/);
 });

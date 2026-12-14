@@ -7,6 +7,10 @@ import { join } from "node:path";
 // Point the gateway at a throwaway database before any gateway module is loaded.
 const dir = mkdtempSync(join(tmpdir(), "viewtower-test-"));
 process.env.VIEWTOWER_GATEWAY_DIR = dir;
+process.env.CLAUDE_CONFIG_DIR = join(dir, "claude"); // never the real ~/.claude
+process.env.CODEX_HOME = join(dir, "codex"); // never the real ~/.codex or ~/.agents: syncs and logouts write Codex org content
+process.env.XDG_CONFIG_HOME = join(dir, "config"); // never the real opencode plugin or opencode.json
+process.env.HOME = process.env.USERPROFILE = dir;
 process.env.VIEWTOWER_GATEWAY_SERVER = "https://company.test/";
 
 type Modules = typeof import("../src/services/company/activity") &
@@ -48,7 +52,7 @@ beforeEach(() => {
   m.markAllActivitySynced();
 });
 
-const config = (approved: boolean, denied: boolean) =>
+const config = (approved: boolean, denied: boolean, rules = true) =>
   m.setSetting(
     "company:config",
     JSON.stringify({
@@ -56,6 +60,7 @@ const config = (approved: boolean, denied: boolean) =>
       sync_denied_activities: denied,
       enable_traces: false,
       enable_github_pipeline: false,
+      rules_enabled: rules,
     })
   );
 
@@ -143,6 +148,16 @@ test("calls logged while logged out are stored as synced", async () => {
   } finally {
     m.storeTokens({ access_token: "tok", refresh_token: "ref", expires_in: 3600 }, "dev@company.test");
   }
+  assert.equal(await m.uploadActivity(), 0);
+  assert.equal(bodies.length, 0);
+});
+
+test("a company without rules gets no activity, not even after turning rules on", async () => {
+  config(true, true, false);
+  call("allowed");
+  call("denied");
+  assert.equal(await m.uploadActivity(), 0);
+  config(true, true);
   assert.equal(await m.uploadActivity(), 0);
   assert.equal(bodies.length, 0);
 });

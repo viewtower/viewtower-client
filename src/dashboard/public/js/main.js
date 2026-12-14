@@ -4,11 +4,12 @@ import { fmtTime, fmtTok, LOCKED_HINT, pct } from "./format.js";
 import { loadActivity, projectLabel, renderCalls, renderProjectOptions, setPrompts, upsertCalls } from "./activity.js";
 import { loadStrategies } from "./savings.js";
 import { loadRules } from "./rules.js";
+import { loadOrg } from "./org.js";
 
 // ---------- navigation ----------
-const PAGES = ["calls", "rules", "savings", "settings"];
+const PAGES = ["calls", "rules", "skills", "connectors", "savings", "settings"];
 function showPage(page) {
-  if (!PAGES.includes(page) || (page === "savings" && !featureOn("tokenSavings"))) page = "calls";
+  if (!PAGES.includes(page)) page = "calls";
   state.page = page;
   $$("[data-page-section]").forEach((s) => (s.hidden = s.id !== `page-${page}`));
   $$("nav.menu a").forEach((a) => a.classList.toggle("active", a.dataset.page === page));
@@ -18,6 +19,7 @@ function showPage(page) {
   if (page === "rules") guard(loadRules)();
   if (page === "savings") guard(loadStrategies)();
   if (page === "settings") guard(loadStacks)();
+  if (page === "skills" || page === "connectors") guard(loadOrg)(page);
 }
 window.addEventListener("hashchange", () => showPage(location.hash.slice(1)));
 
@@ -58,24 +60,33 @@ function renderStats() {
   $$("#page-settings [data-feature]").forEach((input) => (input.checked = featureOn(input.dataset.feature)));
   // Traces and pipelines come from the company when logged in; token savings stay the developer's choice.
   const traces = $('#page-settings [data-feature="traces"]');
-  traces.disabled = !!s.rulesLocked;
+  traces.disabled = !!s.featuresLocked;
   traces.closest(".setting").classList.toggle("disabled", traces.disabled);
   traces.closest(".setting").title = traces.disabled ? LOCKED_HINT : "";
   const pipelines = $('#page-settings [data-feature="pipelines"]');
-  pipelines.disabled = !!s.rulesLocked || !featureOn("traces");
+  pipelines.disabled = !!s.featuresLocked || !featureOn("traces");
   pipelines.closest(".setting").classList.toggle("disabled", pipelines.disabled);
-  pipelines.closest(".setting").title = s.rulesLocked
+  pipelines.closest(".setting").title = s.featuresLocked
     ? LOCKED_HINT
     : pipelines.disabled
       ? "Needs trace files: the report is set up with a project's first one."
       : "";
+  // Token savings off: the page stays, showing only its "enable" screen; the stat card hides.
   const savings = featureOn("tokenSavings");
-  $('nav.menu a[data-page="savings"]').hidden = !savings;
+  $("[data-savings-off]").hidden = savings;
+  $("#page-savings").classList.toggle("savings-off", !savings);
   $(".stat-saved").hidden = !savings;
-  if (!savings && state.page === "savings") location.hash = "calls";
+  // Mode off checks nothing, so there are no denied calls to count.
+  $(".stat-denied").hidden = s.mode === "off";
   // "Set by your company" lines on the settings page. The sidebar mode switch only shows while the developer may choose.
   $$("[data-mode-lock]").forEach((el) => (el.hidden = !s.modeLocked));
-  $("#side-mode").hidden = !!s.modeLocked;
+  // A company without rules, mode off: no sidebar switch (it has no Off), and Activity and Rules show only their "enable locally" card.
+  const off = !!s.companyRulesOff && s.mode === "off";
+  $("#side-mode").hidden = !!s.modeLocked || off;
+  $$("[data-off-card]").forEach((card) => {
+    card.hidden = !off;
+    card.closest("section").classList.toggle("company-off", off);
+  });
   // Two stat cards, for all projects: "saved 11k of 74k", and denied calls.
   const t = s.tokens || {};
   const share = pct(t.savedTokens, t.resultTokens);
@@ -96,12 +107,39 @@ $$("#modes button, #set-mode button").forEach((b) =>
         !confirm("Switch to Monitor? You are disabling rules enforcement: your agent will be allowed to run denied commands.")
       )
         return;
-      if (b.dataset.mode === "off" && !confirm("Turn rules enforcement off? Tool calls are no longer checked against the rules."))
+      if (
+        b.dataset.mode === "off" &&
+        !confirm("Turn viewtower off? Tool calls are no longer checked or recorded, and results are not shortened.")
+      )
         return;
       await api("PUT", "/api/mode", { mode: b.dataset.mode });
       state.stats.mode = b.dataset.mode;
       renderStats();
       toast(`Mode set to ${b.dataset.mode}`);
+    })
+  )
+);
+
+$("#savings-enable").addEventListener(
+  "click",
+  guard(async () => {
+    const { features } = await api("PUT", "/api/features", { feature: "tokenSavings", on: true });
+    state.stats.features = features;
+    renderStats();
+    guard(loadStrategies)();
+    toast("Token savings on");
+  })
+);
+
+// "Enable … locally" (company without rules): one mode for rules and activity, so both turn on with Monitor.
+$$("[data-enable-local]").forEach((b) =>
+  b.addEventListener(
+    "click",
+    guard(async () => {
+      await api("PUT", "/api/mode", { mode: "monitor" });
+      state.stats.mode = "monitor";
+      renderStats();
+      toast("Rules and activity tracking enabled locally (Monitor)");
     })
   )
 );
@@ -132,10 +170,11 @@ document.addEventListener("keydown", (e) => {
 function renderEnv(c) {
   if (!c?.managed) return;
   const synced = c.lastSync ? `synced ${fmtTime(c.lastSync)}` : "not synced yet";
-  $("#env-name").textContent = $("#env-name").title = c.email ?? "Signed in";
+  // Long emails are cut with an ellipsis: the whole button and menu head show the full one on hover.
+  $("#env-name").textContent = $("#env").title = c.email ?? "Signed in";
   $("#env-sub").textContent = "Company workspace";
   $("#logout").hidden = false;
-  $("#env-menu-name").textContent = $("#env-menu-name").title = c.email ?? "Signed in";
+  $("#env-menu-name").textContent = $(".env-menu-head").title = c.email ?? "Signed in";
   $("#env-menu-sub").textContent =
     `Rules and company settings come from your company${c.version !== null ? ` (rules v${c.version}, ${synced})` : ` (${synced})`}.`;
 }
