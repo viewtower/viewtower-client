@@ -9,6 +9,10 @@ import { createServer as createNetServer, type AddressInfo } from "node:net";
 // Point the gateway at a throwaway database before any gateway module is loaded.
 const dir = mkdtempSync(join(tmpdir(), "viewtower-test-"));
 process.env.VIEWTOWER_GATEWAY_DIR = dir;
+process.env.CLAUDE_CONFIG_DIR = join(dir, "claude"); // never the real ~/.claude
+process.env.CODEX_HOME = join(dir, "codex"); // never the real ~/.codex or ~/.agents: syncs and logouts write Codex org content
+process.env.XDG_CONFIG_HOME = join(dir, "config"); // never the real opencode plugin or opencode.json
+process.env.HOME = process.env.USERPROFILE = dir;
 
 type ServerModule = typeof import("../src/dashboard/server");
 type StoreModule = typeof import("../src/services/settings") & typeof import("../src/services/tool-security/rules");
@@ -631,6 +635,36 @@ test("script inspection follows the setting", async () => {
   assert.notEqual(found("python3 a.py"), "script");
   assert.notEqual(found("python3 big.py"), "uninspectable");
   store.setFeature("scriptInspection", true);
+});
+
+test("the company's skills and connectors are listed, none when nothing is synced", async () => {
+  const { deleteSettings, setSetting } = await import("../src/storage/tables/settings");
+  assert.deepEqual(await (await api("GET", "/api/company")).json().then((c) => [c.skills, c.mcpServers]), [[], []]);
+  const skills = [{ name: "deploy-check", description: "Checks a deploy.", content: "# Deploy" }];
+  const servers = [{ name: "linear", url: "https://mcp.linear.app/mcp" }];
+  setSetting("company:skills", JSON.stringify(skills));
+  setSetting("company:mcp_servers", JSON.stringify(servers));
+  try {
+    const c = await (await api("GET", "/api/company")).json();
+    assert.deepEqual([c.skills, c.mcpServers], [skills, servers]);
+  } finally {
+    deleteSettings("company:");
+  }
+});
+
+test("stats tell when the company doesn't use rules, so the pages offer to enable them locally", async () => {
+  const { deleteSettings, setSetting } = await import("../src/storage/tables/settings");
+  const flag = async () => (await (await api("GET", "/api/stats")).json()).companyRulesOff;
+  assert.equal(await flag(), false); // not logged in
+  setSetting("auth:refresh_token", "ref");
+  try {
+    assert.equal(await flag(), false); // company uses rules
+    setSetting("company:rules_enabled", "false");
+    assert.equal(await flag(), true);
+  } finally {
+    deleteSettings("auth:");
+    deleteSettings("company:");
+  }
 });
 
 test("token is created once and reused", async () => {

@@ -43,6 +43,11 @@ export async function uploadActivity(): Promise<number> {
   const config = getSetting("company:config");
   if (!config) return 0;
   const cfg = JSON.parse(config) as CompanyConfig;
+  // A company without rules wants no activity: calls of this time are never sent, even if it turns rules on later.
+  if (cfg.rules_enabled === false) {
+    markAllActivitySynced();
+    return 0;
+  }
   const decisions = [...(cfg.sync_approved_activities ? APPROVED : []), ...(cfg.sync_denied_activities ? DENIED : [])];
 
   // Finished calls only, so their result tokens are known. Denied calls never run, so they never finish.

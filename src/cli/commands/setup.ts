@@ -3,22 +3,30 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PACKAGE_ROOT } from "../../helpers/paths";
 import { getDb } from "../../storage/database";
-import { integrationFor } from "../../integrations";
+import { integrationFor, integrationsFor, type Integration } from "../../integrations";
 import { parseArgs } from "../helper/args";
 import { logError } from "../../helpers/errors";
 import { logout, managed } from "../../services/company/session";
-import { deleteSettings } from "../../storage/tables/settings";
+import { writeOrgContent } from "../../integrations/org-content";
+import { deleteSettings, getSetting } from "../../storage/tables/settings";
 import { syncNow } from "../../services/company/sync";
 import { DASHBOARD_URL, restartDashboard } from "../../dashboard/autostart";
 import { runLogin } from "./login";
 import { installRuntime, removeRuntime } from "../../integrations/shared/runtime";
 
-// init / uninstall: register or remove the selected integration's hooks.
+// init / uninstall: register or remove the selected integrations' hooks (--agent claude,codex for several).
+
+/** The agents and the --settings path, which only fits a single agent. */
+function selection(flags: Record<string, string | true>): { integrations: Integration[]; path?: string } {
+  const integrations = integrationsFor(typeof flags.agent === "string" ? flags.agent : undefined);
+  const path = typeof flags.settings === "string" ? flags.settings : undefined;
+  if (path && integrations.length > 1) throw new Error("--settings works with a single --agent only.");
+  return { integrations, path };
+}
 
 export async function runInit(args: string[]): Promise<void> {
   const { flags } = parseArgs(args);
-  const integration = integrationFor(typeof flags.agent === "string" ? flags.agent : undefined);
-  const path = typeof flags.settings === "string" ? flags.settings : undefined;
+  const { integrations, path } = selection(flags);
   // --local: the hooks run this checkout's build with node (fast), also when init runs from src with tsx.
   const localEntry = flags.local ? localBuild() : undefined;
   getDb(); // create the database with the starter rules right away
@@ -27,25 +35,26 @@ export async function runInit(args: string[]): Promise<void> {
   deleteSettings("server_url");
   // Order: login (fails → nothing installed), then hooks, then dashboard.
   if (flags.login) {
-    await runLogin(
-      [
-        ...(typeof flags.login === "string" ? ["--email", flags.login] : []),
-        ...(typeof flags.server === "string" ? ["--server", flags.server] : []),
-      ],
-      { dashboard: false }
-    );
+    await runLogin(typeof flags.server === "string" ? ["--server", flags.server] : [], { dashboard: false });
     console.log("");
   }
   // Default: hooks run a fixed copy with node (fast); --installed uses the global command.
   const entry = localEntry ?? (flags.installed ? undefined : installRuntime());
-  const result = integration.installHooks({ path, installed: flags.installed === true, localEntry: entry });
-  console.log(
-    `✔ viewtower AI-Coding Governance hooks registered in ${integration.name}${localEntry ? ` (local copy: ${localEntry})` : "."}`
-  );
-  if (result.replaced) console.log(`  replaced ${result.replaced} earlier gateway hook(s)`);
+  for (const integration of integrations) {
+    const result = integration.installHooks({ path, installed: flags.installed === true, localEntry: entry });
+    console.log(
+      `✔ viewtower AI-Coding Governance hooks registered in ${integration.name}${localEntry ? ` (local copy: ${localEntry})` : "."}`
+    );
+    if (result.replaced) console.log(`  replaced ${result.replaced} earlier gateway hook(s)`);
+    const pluginProblem = integration.installPlugin?.();
+    if (pluginProblem) console.log(`\n${pluginProblem}`);
+    if (integration.setupNotes) console.log(integration.setupNotes);
+  }
+  // The login's sync ran before the hooks existed (it checks the account first), so Codex and opencode got no files then.
+  writeStoredOrgContent();
   console.log("");
-  console.log(`Your ${integration.name} sessions are now audited by viewtower. Open the developer dashboard and get started.`);
-  if (integration.setupNotes) console.log(integration.setupNotes);
+  const names = integrations.map((i) => i.name).join(" and ");
+  console.log(`Your ${names} sessions are now audited by viewtower. Open the developer dashboard and get started.`);
   if (!flags.login) console.log("Login to use the managed version of viewtower.ai:  npx viewtower login");
   console.log("");
   console.log(`Your Developer Dashboard: ${DASHBOARD_URL}`);
@@ -68,18 +77,27 @@ function localBuild(): string {
   return entry;
 }
 
+/** The last synced skills and connectors as files for the agents now installed; logged out: none. */
+function writeStoredOrgContent(): void {
+  const stored = (key: string) => (managed() ? JSON.parse(getSetting(key) ?? "[]") : []);
+  writeOrgContent(stored("company:skills"), stored("company:mcp_servers"));
+}
+
 export async function runUninstall(args: string[]): Promise<void> {
   const { flags } = parseArgs(args);
-  const integration = integrationFor(typeof flags.agent === "string" ? flags.agent : undefined);
-  const path = typeof flags.settings === "string" ? flags.settings : undefined;
+  const { integrations, path } = selection(flags);
   // Best effort: tell the company server the hooks are gone.
   if (managed()) await syncNow(false).catch((err) => logError("sync", err));
-  const result = integration.uninstallHooks({ path });
-  console.log(
-    result.removed
-      ? `Removed ${result.removed} gateway hook(s) from ${result.path}${result.backup ? ` (backup: ${result.backup})` : ""}. Your data in the gateway folder was kept.`
-      : `No gateway hooks found in ${result.path}.`
-  );
+  for (const integration of integrations) {
+    integration.uninstallPlugin?.();
+    const result = integration.uninstallHooks({ path });
+    console.log(
+      result.removed
+        ? `Removed ${result.removed} gateway hook(s) from ${result.path}${result.backup ? ` (backup: ${result.backup})` : ""}. Your data in the gateway folder was kept.`
+        : `No gateway hooks found in ${result.path}.`
+    );
+  }
+  writeStoredOrgContent(); // removes ours where no hooks are left; skills stay while Codex or opencode still uses them
   // The runtime copy is shared by all agents: remove it only when none still has hooks.
   if (!["claude", "codex", "opencode"].some((id) => integrationFor(id).hooksInstalled())) removeRuntime();
 }

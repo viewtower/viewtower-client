@@ -436,6 +436,18 @@ nav.menu a.active svg {
   color: var(--text);
   text-decoration: none;
 }
+/* The log out button looks like the links in the menu. */
+button.env-item {
+  width: calc(100% - 12px);
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.env-item[hidden] {
+  display: none;
+}
 .env-item:hover,
 .env-item:focus-visible {
   background: var(--brand-soft);
@@ -689,6 +701,20 @@ textarea:focus {
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+.btn.loading::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .muted {
   color: var(--muted);
@@ -2033,4 +2059,110 @@ dialog.prompt-dialog {
   margin-left: 0;
   padding-left: 12px;
   border-left: 3px solid currentColor;
+}
+
+/* The local dashboard label sits quietly in the top bar. */
+.topbar-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--sunken);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.topbar-title .icon {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 720px) {
+  .topbar-title {
+    display: none;
+  }
+}
+
+/* Company without rules and mode off, or token savings off: the page shows only its "enable" screen. */
+section.company-off > :not([data-off-card]),
+section.savings-off > :not([data-savings-off]) {
+  display: none !important;
+}
+
+/* Skills and Connectors pages: an opened item. */
+.org-body {
+  padding: 12px 16px 16px 44px;
+}
+.org-body > p {
+  margin: 0 0 8px;
+}
+
+/* Disabled or empty page: centred icon tile with a status dot, label, title, text and an optional button. */
+.state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 64px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: radial-gradient(ellipse at 50% 30%, var(--panel), var(--sunken));
+}
+.state-card[hidden] {
+  display: none;
+}
+.state-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 28px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.state-icon .icon {
+  width: 22px;
+  height: 22px;
+}
+.state-icon::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--faint);
+}
+.state-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.state-card h2 {
+  margin: 8px 0 10px;
+  font-size: 20px;
+  color: var(--ink);
+}
+.state-card p {
+  max-width: 480px;
+  margin: 0 0 24px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.state-card p:last-child {
+  margin-bottom: 0;
 }

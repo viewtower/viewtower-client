@@ -4,15 +4,16 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 // End to end: run the real hook command with JSON on stdin, as Claude Code does.
 const dir = mkdtempSync(join(tmpdir(), "viewtower-hooks-"));
 const cli = join(__dirname, "..", "src", "main.ts");
 
-function hook(phase: string, input: unknown): Record<string, unknown> {
+function hook(phase: string, input: unknown, mode = "enforce"): Record<string, unknown> {
   const r = spawnSync(process.execPath, ["--import", "tsx", cli, "hook", phase, "--agent", "claude"], {
     input: JSON.stringify(input),
-    env: { ...process.env, VIEWTOWER_GATEWAY_DIR: dir, VIEWTOWER_GATEWAY_MODE: "enforce" },
+    env: { ...process.env, VIEWTOWER_GATEWAY_DIR: dir, VIEWTOWER_GATEWAY_MODE: mode },
     encoding: "utf8",
   });
   assert.equal(r.status, 0, r.stderr);
@@ -37,6 +38,57 @@ test("PostToolUse replaces a noisy Bash result in the tool's own shape", () => {
   assert.equal(hso.updatedToolOutput.interrupted, false);
   assert.ok(!hso.updatedToolOutput.stdout.includes("\x1b"));
   assert.match(hso.updatedToolOutput.stdout, /Output shortened/);
+});
+
+test("mode off does nothing: no block, no shortening, no trace, nothing recorded", () => {
+  const project = mkdtempSync(join(tmpdir(), "viewtower-hooks-off-"));
+  const off = { ...base, session_id: "off", cwd: project };
+  const noisy = Array.from({ length: 1000 }, (_, i) => `line ${i}`).join("\n");
+  assert.deepEqual(
+    hook(
+      "pre",
+      { ...off, hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "o1", tool_input: { command: "rm -rf /" } },
+      "off"
+    ),
+    {}
+  );
+  assert.deepEqual(
+    hook(
+      "post",
+      {
+        ...off,
+        hook_event_name: "PostToolUse",
+        tool_name: "Bash",
+        tool_use_id: "o1",
+        tool_input: { command: "x" },
+        tool_response: { stdout: noisy },
+      },
+      "off"
+    ),
+    {}
+  );
+  hook(
+    "post",
+    {
+      ...off,
+      hook_event_name: "PostToolUse",
+      tool_name: "Write",
+      tool_use_id: "o2",
+      tool_input: { file_path: join(project, "a.ts"), content: "x" },
+      tool_response: {},
+    },
+    "off"
+  );
+  hook("prompt", { ...off, hook_event_name: "UserPromptSubmit", prompt: "hello" }, "off");
+
+  assert.throws(() => readdirSync(join(project, ".viewtower")));
+  const db = new DatabaseSync(join(dir, "gateway.sqlite"));
+  try {
+    assert.equal((db.prepare("SELECT count(*) AS n FROM tool_calls WHERE session_id = 'off'").get() as { n: number }).n, 0);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM prompts WHERE session_id = 'off'").get() as { n: number }).n, 0);
+  } finally {
+    db.close();
+  }
 });
 
 test("PostToolUse leaves small, clean results alone", () => {
