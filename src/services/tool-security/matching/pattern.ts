@@ -78,7 +78,19 @@ function escapeRegex(s: string): string {
   return s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 }
 
+// Script and folder checks match the same rules thousands of times per call.
+const regexCache = new Map<string, Map<string, RegExp>>();
+
 export function globToRegex(pattern: string, kind: SubjectKind | "tool", caseInsensitive: boolean): RegExp {
+  const key = caseInsensitive ? kind + "/i" : kind;
+  let byPattern = regexCache.get(key);
+  if (!byPattern) regexCache.set(key, (byPattern = new Map()));
+  let re = byPattern.get(pattern);
+  if (!re) byPattern.set(pattern, (re = buildGlobRegex(pattern, kind, caseInsensitive)));
+  return re;
+}
+
+function buildGlobRegex(pattern: string, kind: SubjectKind | "tool", caseInsensitive: boolean): RegExp {
   let body = pattern;
   let optionalTail = "";
   // "git *" should also match plain "git".
@@ -120,11 +132,12 @@ export interface MatchContext {
 }
 
 function expandPlaceholders(pattern: string, kind: SubjectKind, ctx: MatchContext): string {
+  if (!pattern.includes("{")) return pattern;
   const asPath = (p: string) => (kind === "path" ? normalizePath(p) : p);
   return pattern
-    .replace(/\{cwd\}/g, asPath(ctx.cwd))
-    .replace(/\{home\}/g, asPath(ctx.home))
-    .replace(/\{tmp\}/g, asPath(ctx.tmp ?? tmpdir()));
+    .replace(/\{cwd\}/g, () => asPath(ctx.cwd))
+    .replace(/\{home\}/g, () => asPath(ctx.home))
+    .replace(/\{tmp\}/g, () => asPath(ctx.tmp ?? tmpdir()));
 }
 
 /** Tool groups usable in rules: Shell(git *) covers Bash and PowerShell, and so on. */

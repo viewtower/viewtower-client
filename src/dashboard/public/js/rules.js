@@ -1,6 +1,6 @@
 // Rules page: rule groups (one policy each, with its rules), test box, import/export/defaults.
 import { $, $$, api, esc, guard, state, toast, token } from "./core.js";
-import { fmtTime, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
+import { fmtTime, foundLine, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
 
 // An admin's delete goes to the organisation, so the confirm says so.
 const orgNote = () => (orgAdmin() ? "\nRemoves this for all organisation members." : "");
@@ -347,8 +347,11 @@ export async function runTest() {
         ? '<span class="ok">Allowed</span>'
         : v.reason === "rule"
           ? `<span class="bad">Not allowed</span>${v.rule.group ? `: <b>${esc(v.rule.group)}</b>` : ""} <span class="muted">(deny #${v.rule.id} <code>${esc(v.rule.rule)}</code>${v.rule.note ? ` · ${esc(v.rule.note)}` : ""})</span>`
-          : '<span class="bad">Denied</span> <span class="muted">no rule allows it</span>';
-    out.innerHTML = parts + `<div class="mt4">${verdict}</div>`;
+          : v.reason === "uninspectable"
+            ? `<span class="bad">Denied</span> <span class="muted">could not be inspected (${esc(v.detail)})</span>`
+            : '<span class="bad">Denied</span> <span class="muted">no rule allows it</span>';
+    const found = v.found ? `<div class="mt4 muted">${foundLine(v.found)}</div>` : "";
+    out.innerHTML = parts + `<div class="mt4">${verdict}</div>${found}`;
   } catch (e) {
     out.innerHTML = `<span class="bad">${esc(e.message)}</span>`;
   }
