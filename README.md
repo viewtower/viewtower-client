@@ -68,14 +68,14 @@ The job sets itself up the first time your agent writes code in a project. Trace
 
 This repository is the **viewtower client**. You can use it in two ways:
 
-|                                     | **Open source** (this repo) | **Managed** by [viewtower.ai](https://viewtower.ai)            |
-| ----------------------------------- | --------------------------- | -------------------------------------------------------------- |
-| Rules, dashboard, CI report         | ✅                          | ✅                                                             |
-| Token savings                       | ✅                          | ✅                                                             |
-| Who sets the rules                  | You, on your machine        | Your organization, synced to every developer                        |
-| Team-wide audit trail               | –                           | ✅                                                             |
+|                                          | **Open source** (this repo) | **Managed** by [viewtower.ai](https://viewtower.ai)            |
+| ---------------------------------------- | --------------------------- | -------------------------------------------------------------- |
+| Rules, dashboard, CI report              | ✅                          | ✅                                                             |
+| Token savings                            | ✅                          | ✅                                                             |
+| Who sets the rules                       | You, on your machine        | Your organization, synced to every developer                   |
+| Team-wide audit trail                    | –                           | ✅                                                             |
 | organization-wide mode (enforce/monitor) | –                           | ✅                                                             |
-| Price                               | Free, forever               | Free for up to 3 users, then [see plans](https://viewtower.ai) |
+| Price                                    | Free, forever               | Free for up to 3 users, then [see plans](https://viewtower.ai) |
 
 Both use the same client. Login with your viewtower.ai user with:
 
