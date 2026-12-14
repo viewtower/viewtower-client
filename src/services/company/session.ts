@@ -153,7 +153,7 @@ export function rulesManaged(): boolean {
   return managed() && getSetting("company:rules_enabled") !== "false";
 }
 
-/** Logged in as an admin of the company: may write rules into the organisation. */
+/** Logged in as an admin of the company: may write rules into the organization. */
 export function isAdmin(): boolean {
   return getSetting("company:is_admin") === "true";
 }

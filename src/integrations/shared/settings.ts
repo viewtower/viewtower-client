@@ -170,7 +170,7 @@ export function uninstallHooks(options: { path: string }): { path: string; backu
   return { path, backup, removed };
 }
 
-/** True when every event in PHASES still has our hook handler (reported to the company server on sync). */
+/** True when every event in PHASES still has our hook handler (reported to the organization server on sync). */
 export function hooksInstalled(path: string): boolean {
   let settings: Settings;
   try {

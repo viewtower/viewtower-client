@@ -15,7 +15,7 @@ import { writeFileIfChanged, writeSkills } from "../shared/skills";
 const MARKETPLACE = "viewtower";
 const PLUGIN = "viewtower-org";
 const PLUGIN_ID = `${PLUGIN}@${MARKETPLACE}`;
-const DESCRIPTION = "Skills and connectors of your organisation, synced by viewtower";
+const DESCRIPTION = "Skills and connectors of your organization, synced by viewtower";
 
 const DIR_NAME = "claude-marketplace";
 export const orgMarketplaceDir = () => join(GATEWAY_DIR, DIR_NAME);

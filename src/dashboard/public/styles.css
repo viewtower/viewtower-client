@@ -401,7 +401,7 @@ nav.menu a.active svg {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* The environment menu: opens upwards from the block. Later: sign in, company settings. */
+/* The environment menu: opens upwards from the block. Later: sign in, organization settings. */
 .env-menu {
   position: absolute;
   left: 12px;
@@ -2089,8 +2089,8 @@ dialog.prompt-dialog {
   }
 }
 
-/* Company without rules and mode off, or token savings off: the page shows only its "enable" screen. */
-section.company-off > :not([data-off-card]),
+/* Mode off, or token savings off: the page shows only its "turn on" screen. */
+section.mode-off > :not([data-off-card]),
 section.savings-off > :not([data-savings-off]) {
   display: none !important;
 }

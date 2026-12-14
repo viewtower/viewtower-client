@@ -1,3 +1,4 @@
+import "./fixtures/isolate"; // before the gateway modules: the deny message depends on the (real) company login
 import { test } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
