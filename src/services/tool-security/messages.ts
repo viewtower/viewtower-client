@@ -1,12 +1,12 @@
 import type { Verdict } from "./matching/engine";
-import { managed } from "../company/session";
+import { rulesManaged } from "../company/session";
 
 // Text returned to the agent session as the deny reason when a call is denied.
 
 function nextSteps(): string {
-  // Logged in: the company sets the rules, so the user can't add one locally.
-  const allow = managed()
-    ? "ask their company to change the rules (they are set centrally)"
+  // Logged in to an organization that uses rules: it sets them, so the user can't add one locally.
+  const allow = rulesManaged()
+    ? "ask their organization to change the rules (they are set centrally)"
     : "allow it from the Activity page of the viewtower dashboard, then ask you to retry";
   return [
     "Only the user can allow this. An agent permission prompt would not help.",

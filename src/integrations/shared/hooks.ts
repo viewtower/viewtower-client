@@ -5,6 +5,8 @@ import { readHookInput, reply } from "./hook-io";
 import { recordPrompt } from "../../storage/tables/prompts";
 import { maybeSync, maybeUploadActivity } from "../../services/company/sync";
 import { ensureDashboard } from "../../dashboard/autostart";
+import { getSetting } from "../../storage/tables/settings";
+import { effectiveMode } from "../../services/settings";
 export async function runIntegrationHook(phase: string, integration: Integration): Promise<void> {
   if (phase === "pre") {
     let outcome;
@@ -37,12 +39,15 @@ export async function runIntegrationHook(phase: string, integration: Integration
   } else if (phase === "prompt") {
     try {
       const input = await readHookInput();
-      if (integration.toPrompt) recordPrompt(integration.toPrompt(input));
+      // Mode off records nothing, prompts included.
+      if (integration.toPrompt && effectiveMode() !== "off") recordPrompt(integration.toPrompt(input));
     } catch (err) {
       logError("hook:prompt", err);
     }
+    const expiredBefore = sessionExpiredNotice();
     await maybeUploadActivity(); // activity only (rules sync at session start); throttled, never throws
-    reply();
+    // Only when this prompt found the expiry: afterwards the session start shows it.
+    reply(undefined, expiredBefore ? undefined : sessionExpiredNotice());
   } else {
     let opened = false;
     try {
@@ -56,6 +61,13 @@ export async function runIntegrationHook(phase: string, integration: Integration
     }
     await maybeSync(integration, opened);
     await ensureDashboard();
-    reply();
+    reply(undefined, opened ? sessionExpiredNotice() : undefined);
   }
+}
+
+/** Set by expireSession() until the next login or logout. */
+function sessionExpiredNotice(): string | undefined {
+  const email = getSetting("notice:session_expired");
+  if (email === undefined) return undefined;
+  return `viewtower: your organization session${email ? ` (${email})` : ""} has expired, organization rules are no longer synced. Run: viewtower login`;
 }

@@ -5,7 +5,7 @@ import { parseRule } from "../tool-security/matching/pattern";
 import { request } from "./api";
 import { syncNow } from "./sync";
 
-// Admin writes to the organisation: the company server takes each change, then a sync applies it here.
+// Admin writes to the organization: the company server takes each change, then a sync applies it here.
 // A sync that fails after a successful write is reported as synced: false, not thrown.
 
 const PREFIX = "company-";

@@ -63,16 +63,20 @@ export interface HookCommandOptions {
 }
 
 export function hookCommand(phase: Phase, options: HookCommandOptions & { integration: string }): string {
-  const suffix = ` --agent ${options.integration}`;
-  if (options.localEntry) {
-    const entry = options.localEntry.replace(/\\/g, "/");
-    return `${entry.endsWith(".ts") ? "npx tsx" : "node"} "${entry}" hook ${phase}${suffix}`;
-  }
-  if (options.installed) return `viewtower hook ${phase}${suffix}`;
-  return `npx -y --prefer-offline ${PACKAGE_NAME}@${packageVersion()} hook ${phase}${suffix}`;
+  return cliCommand(`hook ${phase} --agent ${options.integration}`, options);
 }
 
-function readSettings(path: string): Settings {
+/** A viewtower command line run the way the hooks are (same copy and runner). */
+export function cliCommand(args: string, options: HookCommandOptions): string {
+  if (options.localEntry) {
+    const entry = options.localEntry.replace(/\\/g, "/");
+    return `${entry.endsWith(".ts") ? "npx tsx" : "node"} "${entry}" ${args}`;
+  }
+  if (options.installed) return `viewtower ${args}`;
+  return `npx -y --prefer-offline ${PACKAGE_NAME}@${packageVersion()} ${args}`;
+}
+
+export function readSettings(path: string): Settings {
   if (!existsSync(path)) return {};
   const raw = readFileSync(path, "utf8").replace(/^﻿/, "");
   if (!raw.trim()) return {};
@@ -105,7 +109,7 @@ function removeOurHooks(settings: Settings): number {
   return removed;
 }
 
-function writeSettings(path: string, settings: Settings): string | null {
+export function writeSettings(path: string, settings: Settings): string | null {
   mkdirSync(dirname(path), { recursive: true });
   let backup: string | null = null;
   if (existsSync(path)) {
@@ -166,7 +170,7 @@ export function uninstallHooks(options: { path: string }): { path: string; backu
   return { path, backup, removed };
 }
 
-/** True when every event in PHASES still has our hook handler (reported to the company server on sync). */
+/** True when every event in PHASES still has our hook handler (reported to the organization server on sync). */
 export function hooksInstalled(path: string): boolean {
   let settings: Settings;
   try {

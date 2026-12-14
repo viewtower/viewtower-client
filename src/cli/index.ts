@@ -1,6 +1,7 @@
+import { runClaudePlugin } from "./commands/claude-plugin";
 import { runDashboard } from "./commands/dashboard";
 import { runHook } from "./commands/hook";
-import { runLogin, runLogout } from "./commands/login";
+import { runLogin, runLogout, runSync } from "./commands/login";
 import { runReport } from "./commands/report";
 import { runInit, runUninstall } from "./commands/setup";
 
@@ -16,14 +17,24 @@ export const COMMANDS: Record<string, Command> = {
   report: runReport,
   login: runLogin,
   logout: runLogout,
+  sync: runSync,
+  "claude-plugin": runClaudePlugin,
 };
 
+// Commands meant for people. Also runnable: claude-plugin (Claude Code calls it) and report (CI, see README).
 export const USAGE = [
-  "  viewtower init --agent claude|codex|opencode [--login] [--dashboard] [--installed | --local] [--settings path]   (register agent hooks; --login also logs in; the dashboard starts in the background)",
-  "  viewtower uninstall --agent claude|codex|opencode [--settings path]  (remove the hooks again)",
-  "  viewtower login [--server url]   (log in to your company in the browser; rules sync automatically)",
-  "  viewtower logout   (end the company login; rules become editable again)",
-  "  viewtower dashboard [--port 4717] [--no-open]   (local web dashboard: activity, rules, mode, token savings)",
-  "  viewtower dashboard --stop                       (stop the running dashboard)",
-  "  viewtower report [--base <branch|commit>] [--head <commit>] [--out viewtower-report]   (AI change report; in CI the range comes from the merge request or push)",
+  "  viewtower init --agent claude|codex|opencode[,…] [--login] [--dashboard] [--installed | --local] [--settings <path>]",
+  "      Register viewtower.ai with your AI Agent hooks and start the dashboard. --login also logs in to your organization.",
+  "  viewtower uninstall --agent claude|codex|opencode[,…] [--settings <path>]",
+  "      Remove viewtower.ai hooks from your AI Agent.",
+  "  viewtower login [--server <url>]",
+  "      Log in to your organization in the browser. Rules, skills and connectors then sync automatically.",
+  "  viewtower logout",
+  "      Logout from your organization. The rules stay as local, editable rules.",
+  "  viewtower sync",
+  "      Sync with your organization now.",
+  "  viewtower dashboard [--port <4717>] [--no-open]",
+  "      Open the local developer dashboard.",
+  "  viewtower dashboard --stop",
+  "      Stop the running developer dashboard.",
 ];

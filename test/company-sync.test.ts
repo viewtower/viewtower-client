@@ -1,12 +1,16 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Point the gateway at a throwaway database before any gateway module is loaded.
 const dir = mkdtempSync(join(tmpdir(), "viewtower-test-"));
 process.env.VIEWTOWER_GATEWAY_DIR = dir;
+process.env.CLAUDE_CONFIG_DIR = join(dir, "claude"); // never the real ~/.claude: hook installs register the org plugin there
+process.env.CODEX_HOME = join(dir, "codex"); // never the real ~/.codex or ~/.agents: syncs and logouts write Codex org content
+process.env.XDG_CONFIG_HOME = join(dir, "config"); // never the real opencode plugin or opencode.json
+process.env.HOME = process.env.USERPROFILE = dir;
 process.env.VIEWTOWER_GATEWAY_SERVER = "https://company.test/";
 
 type Modules = typeof import("../src/services/company/api") &
@@ -78,7 +82,7 @@ test("sync replaces local rules with the company's, skips invalid rules and appl
 
   const result = await m.syncNow(true);
 
-  assert.deepEqual(result, { version: 3, rules: 2 });
+  assert.deepEqual(result, { version: 3, rules: 2, unchanged: false });
   assert.deepEqual(
     calls.map((c) => [c.path, c.auth, c.body]),
     [["/client/sync", "Bearer tok-1", { hooks_installed: true }]]
@@ -91,6 +95,193 @@ test("sync replaces local rules with the company's, skips invalid rules and appl
   assert.equal(m.features().traces, false);
   assert.equal(m.features().pipelines, true);
   assert.equal(m.getSetting("company:version"), "3");
+});
+
+test("a synced client sends its version; an unchanged answer keeps the local rules and config", async () => {
+  const calls = stubFetch(() => [200, { version: 3, is_admin: true, unchanged: true }]);
+
+  const result = await m.syncNow(true);
+
+  assert.deepEqual(result, { version: 3, rules: 0, unchanged: true });
+  assert.deepEqual(calls[0].body, { hooks_installed: true, known_version: 3 });
+  assert.equal(m.listRules().filter((r) => r.source === "company").length, 2);
+  assert.equal(m.features().pipelines, true);
+  assert.equal(m.getSetting("company:is_admin"), "true");
+});
+
+test("a client without the current bundle format sends no version", async () => {
+  m.setSetting("company:format", "0");
+  const calls = stubFetch(() => [200, BUNDLE]);
+  await m.syncNow(true);
+  assert.deepEqual(calls[0].body, { hooks_installed: true });
+  assert.equal(m.getSetting("company:format"), "3");
+});
+
+test("claude-plugin (run by Claude at session start) syncs and prints the org plugin folder; logged out it is empty", async () => {
+  const { installHooks, uninstallHooks } = await import("../src/integrations/claude/settings");
+  const { runClaudePlugin } = await import("../src/cli/commands/claude-plugin");
+  const { logout } = await import("../src/services/company/session");
+  const settings = join(dir, "claude", "settings.json");
+  const marketplace = join(dir, "claude-marketplace");
+  const plugin = join(marketplace, "viewtower-org");
+  const registered = () => existsSync(settings) && "extraKnownMarketplaces" in JSON.parse(readFileSync(settings, "utf8"));
+  const printed = async () => {
+    const write = process.stdout.write;
+    let out = "";
+    process.stdout.write = ((chunk: string) => ((out += chunk), true)) as typeof process.stdout.write;
+    try {
+      await runClaudePlugin();
+    } finally {
+      process.stdout.write = write;
+    }
+    return out;
+  };
+  installHooks({ installed: true });
+  try {
+    const entry = JSON.parse(readFileSync(join(marketplace, ".claude-plugin", "marketplace.json"), "utf8")).plugins[0];
+    assert.deepEqual(entry.source, { source: "command", command: "viewtower claude-plugin", mode: "copy" });
+    assert.ok(registered());
+
+    const skills = [{ name: "deploy-check", description: "Checks a deploy.", content: "# Deploy" }];
+    stubFetch(() => [200, { ...BUNDLE, skills }]);
+    assert.equal(await printed(), plugin + "\n"); // exactly one line: the folder Claude copies
+    assert.ok(existsSync(join(plugin, "skills", "deploy-check", "SKILL.md")));
+
+    logout();
+    assert.equal(await printed(), plugin + "\n");
+    assert.deepEqual(readdirSync(join(plugin, "skills")), []);
+  } finally {
+    uninstallHooks();
+    assert.ok(!registered() && !existsSync(marketplace));
+    m.storeTokens({ access_token: "tok-1", refresh_token: "ref-1", expires_in: 3600 }, "dev@company.test");
+  }
+});
+
+test("with Codex hooks installed, sync writes the skills and connectors for Codex, logout removes them", async () => {
+  const codex = await import("../src/integrations/codex/settings");
+  const { logout } = await import("../src/services/company/session");
+  const skillFile = join(dir, ".agents", "skills", "viewtower-deploy-check", "SKILL.md");
+  const config = join(dir, "codex", "config.toml");
+  codex.installHooks();
+  try {
+    const skills = [{ name: "deploy-check", description: "Checks a deploy.", content: "# Deploy" }];
+    const mcp_servers = [{ name: "linear", url: "https://mcp.linear.app/mcp" }];
+    stubFetch(() => [200, { ...BUNDLE, version: 40, skills, mcp_servers }]);
+    await m.syncNow(true);
+    assert.ok(existsSync(skillFile));
+    assert.match(readFileSync(config, "utf8"), /\[mcp_servers\.viewtower-linear\]/);
+
+    logout();
+    assert.ok(!existsSync(skillFile));
+    assert.ok(!existsSync(config) || !readFileSync(config, "utf8").includes("viewtower"));
+  } finally {
+    codex.uninstallHooks();
+    m.storeTokens({ access_token: "tok-1", refresh_token: "ref-1", expires_in: 3600 }, "dev@company.test");
+  }
+});
+
+test("viewtower sync: hint when logged out; otherwise syncs and says whether anything changed", async () => {
+  const { runSync } = await import("../src/cli/commands/login");
+  const { getSetting, setSetting, deleteSettings } = m;
+  const printed = async () => {
+    const log = console.log;
+    let out = "";
+    console.log = (line: string) => void (out += line + "\n");
+    try {
+      await runSync();
+    } finally {
+      console.log = log;
+    }
+    return out;
+  };
+  const tokens = getSetting("auth:refresh_token");
+  deleteSettings("auth:");
+  try {
+    assert.match(await printed(), /Not logged in/);
+  } finally {
+    setSetting("auth:refresh_token", tokens ?? "ref-1");
+    m.storeTokens({ access_token: "tok-1", refresh_token: tokens ?? "ref-1", expires_in: 3600 }, "dev@company.test");
+  }
+
+  stubFetch(() => [200, { ...BUNDLE, version: 41 }]);
+  assert.match(await printed(), /version 41, updated/);
+  stubFetch(() => [200, { version: 41, unchanged: true }]);
+  assert.match(await printed(), /version 41, already up to date/);
+});
+
+test("sync stores the company's skills and MCP servers, skipping unsafe names and URLs", async () => {
+  const skill = { name: "deploy-check", description: "Checks a deploy.", content: "# Deploy" };
+  const server = { name: "linear", url: "https://mcp.linear.app/mcp" };
+  stubFetch(() => [
+    200,
+    {
+      ...BUNDLE,
+      skills: [skill, { ...skill, name: "../evil" }, { ...skill, name: "Upper" }, { ...skill, description: " " }],
+      mcp_servers: [
+        server,
+        { name: "local", url: "http://localhost:3000/mcp" },
+        { name: "plain", url: "http://example.com/mcp" },
+        { name: "creds", url: "https://user:pw@example.com/mcp" },
+        { name: "../x", url: "https://example.com" },
+      ],
+    },
+  ]);
+  await m.syncNow(true);
+  assert.deepEqual(JSON.parse(m.getSetting("company:skills")!), [skill]);
+  assert.deepEqual(JSON.parse(m.getSetting("company:mcp_servers")!), [
+    server,
+    { name: "local", url: "http://localhost:3000/mcp" },
+  ]);
+
+  // Older server or type turned off: stored as empty, so the written content gets removed.
+  stubFetch(() => [200, BUNDLE]);
+  await m.syncNow(true);
+  assert.equal(m.getSetting("company:skills"), "[]");
+  assert.equal(m.getSetting("company:mcp_servers"), "[]");
+});
+
+test("a company without rules: its rules go, its mode doesn't apply, the local mode and token savings start off once", async () => {
+  const { rulesManaged } = await import("../src/services/company/session");
+  const { features, setFeature } = await import("../src/services/settings");
+  const off = { ...BUNDLE, config: { ...BUNDLE.config, rules_enabled: false, enforcement_mode: "enforce" }, rule_groups: [] };
+  stubFetch(() => [200, BUNDLE]);
+  await m.syncNow(true);
+  m.setMode("enforce");
+
+  stubFetch(() => [200, off]);
+  await m.syncNow(true);
+  assert.equal(m.listRules().filter((r) => r.source === "company").length, 0);
+  assert.equal(m.companyMode(), undefined);
+  assert.equal(m.getMode(), "off");
+  assert.equal(features().tokenSavings, false);
+  assert.equal(rulesManaged(), false);
+
+  // The developer's choice is kept by later syncs.
+  m.setMode("monitor");
+  setFeature("tokenSavings", true);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "monitor");
+  assert.equal(features().tokenSavings, true);
+
+  // Rules back on: the company's mode and rules apply again.
+  stubFetch(() => [200, { ...BUNDLE, config: { ...BUNDLE.config, enforcement_mode: "enforce" } }]);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "enforce");
+  assert.equal(rulesManaged(), true);
+
+  // Off again, then on with developers_choice: Monitor and token savings start once, then the developer decides.
+  stubFetch(() => [200, off]);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "off");
+  stubFetch(() => [200, { ...BUNDLE, config: { ...BUNDLE.config, enforcement_mode: "developers_choice" } }]);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "monitor");
+  assert.equal(features().tokenSavings, true);
+  m.setMode("off");
+  setFeature("tokenSavings", false);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "off");
+  assert.equal(features().tokenSavings, false);
 });
 
 test("a group with a blank title still syncs", async () => {
@@ -147,7 +338,7 @@ test("dashboard: rule changes are blocked while managed, testing a call still wo
   try {
     const blocked = await api("POST", "/api/rules", { effect: "allow", rule: "Bash(ls)" });
     assert.equal(blocked.status, 403);
-    assert.deepEqual(await blocked.json(), { error: "Rules are managed by your company." });
+    assert.deepEqual(await blocked.json(), { error: "Rules are managed by your organization." });
     assert.equal((await api("POST", "/api/rules/test", { call: "Bash(git status)" })).status, 200);
     assert.equal((await api("PUT", "/api/features", { feature: "traces", on: true })).status, 403);
     assert.equal((await api("PUT", "/api/features", { feature: "tokenSavings", on: false })).status, 200);
@@ -181,7 +372,7 @@ test("company enforcement mode: enforce/monitor override the local mode, develop
     assert.equal(m.getMode(), "monitor");
     const blocked = await setMode("enforce");
     assert.equal(blocked.status, 403);
-    assert.deepEqual(await blocked.json(), { error: "Mode is managed by your company." });
+    assert.deepEqual(await blocked.json(), { error: "Mode is managed by your organization." });
     // The lock never overwrites the developer's own mode.
     assert.equal(m.getSetting("mode"), "off");
 
@@ -384,4 +575,39 @@ test("a session from the old password login is logged out instead of refreshed",
 
   assert.equal(calls.length, 0);
   assert.equal(managed(), false);
+  assert.equal(m.getSetting("notice:session_expired"), "dev@company.test");
+});
+
+function expiredOAuthSession(): void {
+  m.storeTokens({ access_token: "old", refresh_token: "ref-1", expires_in: -1 }, "dev@company.test");
+  m.setSetting("auth:token_url", "https://auth.test/oauth/token");
+  m.setSetting("auth:client_id", "cli");
+}
+
+test("a refresh token Supabase no longer knows logs out locally and leaves a notice", async () => {
+  const { managed, logout } = await import("../src/services/company/session");
+  expiredOAuthSession();
+  stubFetch(() => [400, { error_code: "refresh_token_not_found", msg: "Invalid Refresh Token: Refresh Token Not Found" }]);
+
+  await assert.rejects(m.syncNow(true), /Session expired \(Server error 400: refresh_token_not_found.*\)\. Run: viewtower login/);
+
+  assert.equal(managed(), false);
+  assert.equal(m.getSetting("notice:session_expired"), "dev@company.test");
+  logout(); // a manual logout clears the notice
+  assert.equal(m.getSetting("notice:session_expired"), undefined);
+});
+
+test("an unreachable or failing token endpoint keeps the session", async () => {
+  const { managed } = await import("../src/services/company/session");
+  expiredOAuthSession();
+  globalThis.fetch = (async () => {
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  await assert.rejects(m.syncNow(true), /fetch failed/);
+  assert.equal(managed(), true);
+
+  stubFetch(() => [503, { msg: "unavailable" }]);
+  await assert.rejects(m.syncNow(true), /Server error 503/);
+  assert.equal(managed(), true);
+  assert.equal(m.getSetting("notice:session_expired"), undefined);
 });

@@ -68,14 +68,14 @@ The job sets itself up the first time your agent writes code in a project. Trace
 
 This repository is the **viewtower client**. You can use it in two ways:
 
-|                                     | **Open source** (this repo) | **Managed** by [viewtower.ai](https://viewtower.ai)            |
-| ----------------------------------- | --------------------------- | -------------------------------------------------------------- |
-| Rules, dashboard, CI report         | ✅                          | ✅                                                             |
-| Token savings                       | ✅                          | ✅                                                             |
-| Who sets the rules                  | You, on your machine        | Your company, synced to every developer                        |
-| Team-wide audit trail               | –                           | ✅                                                             |
-| Company-wide mode (enforce/monitor) | –                           | ✅                                                             |
-| Price                               | Free, forever               | Free for up to 3 users, then [see plans](https://viewtower.ai) |
+|                                          | **Open source** (this repo) | **Managed** by [viewtower.ai](https://viewtower.ai)            |
+| ---------------------------------------- | --------------------------- | -------------------------------------------------------------- |
+| Rules, dashboard, CI report              | ✅                          | ✅                                                             |
+| Token savings                            | ✅                          | ✅                                                             |
+| Who sets the rules                       | You, on your machine        | Your organization, synced to every developer                   |
+| Team-wide audit trail                    | –                           | ✅                                                             |
+| organization-wide mode (enforce/monitor) | –                           | ✅                                                             |
+| Price                                    | Free, forever               | Free for up to 3 users, then [see plans](https://viewtower.ai) |
 
 Both use the same client. Login with your viewtower.ai user with:
 
@@ -83,7 +83,7 @@ Both use the same client. Login with your viewtower.ai user with:
 npx viewtower login
 ```
 
-**Running AI coding across a team?** Set guardrails once, roll them out to everyone, and get clear audits. Your company sets the guardrails. Your developers keep choosing their tools.
+**Running AI coding across a team?** Set guardrails once, roll them out to everyone, and get clear audits. Your organization sets the guardrails. Your developers keep choosing their tools.
 👉 **[Get started at viewtower.ai](https://viewtower.ai)**. Takes 5 minutes, no credit card.
 
 ---
@@ -98,7 +98,7 @@ npx viewtower login
 6. [AI change report in CI](#ai-change-report-in-ci)
 7. [AI coding traces](#ai-coding-traces)
 8. [Token savings](#token-savings)
-9. [Managed mode (company login)](#managed-mode-company-login)
+9. [Managed mode (organization login)](#managed-mode-organization-login)
 10. [Command line](#command-line)
 11. [Data and privacy](#data-and-privacy)
 12. [Limitations](#limitations)
@@ -204,7 +204,7 @@ Pick the mode in the dashboard sidebar or under **Settings**:
 | ------------------- | --------------------------------------------------------------------------------------------------- |
 | `enforce` (default) | Blocks denied and unlisted calls. If viewtower itself fails, the call is blocked too (fail closed). |
 | `monitor`           | Records everything, including calls it _would_ block, but lets them all run. Great for a trial run. |
-| `off`               | No rule checks. Calls are still recorded.                                                           |
+| `off`               | viewtower is off: no rule checks, nothing recorded, no token savings and no trace files.            |
 
 The mode is saved. To override it, for example in a script, set `VIEWTOWER_GATEWAY_MODE=enforce|monitor|off`.
 
@@ -371,7 +371,7 @@ npx viewtower init --agent claude --login        # install and log in in one ste
 Once you're logged in:
 
 - **Your company's rules replace your local rules** and are updated automatically whenever a new agent session starts.
-- **Your company can set the mode** to enforce or monitor. The dashboard then shows _"Set by your company"_. If it doesn't set one, you choose.
+- **Your organization can set the mode** to enforce or monitor. The dashboard then shows _"Set by your organization"_. If it doesn't set one, you choose.
 - **Activity metadata is shared with your company**, only for the decisions your company opted into: tool name, decision, matching rule, agent, session and time. **The tool's input and result are never sent.** Calls made before you logged in are never sent.
 
 To disconnect:
@@ -387,13 +387,14 @@ Your last synced rules stay as local rules, and you can edit them again.
 Use `npx viewtower`, or `viewtower` if you installed it globally (`npm i -g viewtower`).
 
 ```bash
-viewtower init --agent claude|codex|opencode [--login]  # install the hooks (and log in)
-viewtower uninstall --agent claude|codex|opencode               # remove the hooks
+viewtower init --agent claude|codex|opencode[,…] [--login]  # install the hooks (and log in); e.g. --agent claude,codex
+viewtower uninstall --agent claude|codex|opencode[,…]          # remove the hooks
 viewtower dashboard [--port 4717] [--no-open]          # open the dashboard
 viewtower dashboard --stop                             # stop the running dashboard
 viewtower report [--base <ref>] [--head <ref>] [--out <folder>]  # AI change report
 viewtower login                                        # connect to your company
 viewtower logout                                       # disconnect
+viewtower sync                                         # sync with your company now (agents and the dashboard also do it on their own)
 ```
 
 Run `viewtower` without a command to see all commands. Rules, mode and token savings are managed in the dashboard.

@@ -7,6 +7,10 @@ import { join } from "node:path";
 // Point the gateway at a throwaway database before any gateway module is loaded.
 const dir = mkdtempSync(join(tmpdir(), "viewtower-org-"));
 process.env.VIEWTOWER_GATEWAY_DIR = dir;
+process.env.CLAUDE_CONFIG_DIR = join(dir, "claude"); // never the real ~/.claude
+process.env.CODEX_HOME = join(dir, "codex"); // never the real ~/.codex or ~/.agents: syncs and logouts write Codex org content
+process.env.XDG_CONFIG_HOME = join(dir, "config"); // never the real opencode plugin or opencode.json
+process.env.HOME = process.env.USERPROFILE = dir;
 process.env.VIEWTOWER_GATEWAY_SERVER = "https://company.test/";
 
 type Modules = typeof import("../src/services/company/api") &
