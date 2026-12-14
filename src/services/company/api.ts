@@ -1,5 +1,5 @@
 import { getSetting, setSetting } from "../../storage/tables/settings";
-import { logout } from "./session";
+import { expireSession } from "./session";
 
 // Calls to the company server (coding-gateway-service), authenticated with the developer's Supabase tokens.
 // Tokens come from the Supabase OAuth server (browser login) and are refreshed at its token endpoint.
@@ -77,10 +77,19 @@ async function refresh(): Promise<string> {
   const client_id = getSetting("auth:client_id");
   if (!token_url || !client_id) {
     // A session from the old password login: it can't be refreshed at the OAuth server.
-    logout();
+    expireSession();
     throw new Error("Session expired. Run: viewtower login");
   }
-  const t = await oauthToken(token_url, { grant_type: "refresh_token", refresh_token, client_id });
+  let t: Tokens;
+  try {
+    t = await oauthToken(token_url, { grant_type: "refresh_token", refresh_token, client_id });
+  } catch (err) {
+    // 400/401: Supabase ended the session (logged out elsewhere, expired, revoked). Offline, timeouts and 5xx keep it.
+    const status = (err as { status?: number }).status;
+    if (status !== 400 && status !== 401) throw err;
+    expireSession();
+    throw new Error(`Session expired (${err instanceof Error ? err.message : String(err)}). Run: viewtower login`);
+  }
   storeTokens(t);
   return t.access_token;
 }

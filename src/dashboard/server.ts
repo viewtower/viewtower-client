@@ -50,8 +50,10 @@ import {
 } from "../services/settings";
 import { allowCall, allowOptions, pickRules, type CallRef } from "../services/tool-security/allow-call";
 import { setUpPipelines } from "../services/pipeline/pipelines";
-import { isAdmin, logout, managed } from "../services/company/session";
-import { maybeUploadActivity } from "../services/company/sync";
+import { isAdmin, logout, managed, rulesManaged } from "../services/company/session";
+import * as codex from "../integrations/codex/settings";
+import * as opencode from "../integrations/opencode/settings";
+import { maybeSync, maybeUploadActivity } from "../services/company/sync";
 import {
   addOrgRules,
   createOrgGroup,
@@ -209,10 +211,14 @@ function stats() {
     deniedCalls: countDeniedCalls(),
     tokens: tokenTotals(),
     modeLocked: companyMode() !== undefined,
-    // Logged in: rules, rule groups and the company features can't be changed here (the API refuses).
-    rulesLocked: managed(),
+    // Logged in to a company that uses rules: rules and rule groups can't be changed here (the API refuses).
+    rulesLocked: rulesManaged(),
+    // Logged in: traces and pipelines come from the company, also when it doesn't use rules.
+    featuresLocked: managed(),
+    // Logged in to a company that doesn't use rules: the developer turns tracking on locally (Activity and Rules pages).
+    companyRulesOff: managed() && !rulesManaged(),
     // Logged in as an admin: rule writes go into the organisation.
-    isAdmin: managed() && isAdmin(),
+    isAdmin: rulesManaged() && isAdmin(),
   };
 }
 
@@ -351,7 +357,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       method !== "HEAD" &&
       /^\/api\/(rules|rule-groups|calls\/\d+\/(allow|remove-deny))/.test(path) &&
       path !== "/api/rules/test";
-    if (managed() && ruleWrite && (!isAdmin() || /^\/api\/rules\/(import|reset)/.test(path)))
+    if (rulesManaged() && ruleWrite && (!isAdmin() || /^\/api\/rules\/(import|reset)/.test(path)))
       throw new HttpError(403, "Rules are managed by your company.");
 
     if (method === "POST" && path === "/api/stop") {
@@ -369,10 +375,13 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       const config = getSetting("company:config");
       return sendJson(res, 200, {
         managed: managed(),
+        rulesManaged: rulesManaged(),
         email: getSetting("auth:email") ?? null,
         version: getSetting("company:version") ? Number(getSetting("company:version")) : null,
         lastSync: getSetting("company:last_sync") ? Number(getSetting("company:last_sync")) : null,
         config: config ? JSON.parse(config) : null,
+        skills: JSON.parse(getSetting("company:skills") ?? "[]"),
+        mcpServers: JSON.parse(getSetting("company:mcp_servers") ?? "[]"),
       });
     }
 
@@ -444,7 +453,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
           throw new HttpError(400, 'mode must be "exact", "broad" or "custom"');
         }
         const group = typeof body.groupId === "number" ? body.groupId : null;
-        if (managed())
+        if (rulesManaged())
           return sendJson(
             res,
             200,
@@ -497,7 +506,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       }
       const note = typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
       const groupId = typeof body.groupId === "number" ? body.groupId : null;
-      if (managed()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note));
+      if (rulesManaged()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note));
       return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId) });
     }
     if (method === "POST" && path === "/api/rules/test") {
@@ -513,7 +522,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         const body = await readBody(req);
         if (typeof body.enabled !== "boolean" && typeof body.groupId !== "number")
           throw new HttpError(400, "Expected { enabled: boolean } or { groupId: number }");
-        if (managed()) {
+        if (rulesManaged()) {
           if (typeof body.enabled === "boolean") throw new HttpError(403, "Rules are managed by your company.");
           return sendJson(res, 200, await moveOrgRule(id, body, body.groupId as number, body.groupKey));
         }
@@ -522,7 +531,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         return sendJson(res, 200, { ok: true });
       }
       if (method === "DELETE") {
-        if (managed()) return sendJson(res, 200, await removeOrgRule(id, await readBody(req)));
+        if (rulesManaged()) return sendJson(res, 200, await removeOrgRule(id, await readBody(req)));
         if (!removeRule(id)) throw new HttpError(404, "Rule not found");
         return sendJson(res, 200, { ok: true });
       }
@@ -534,7 +543,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       if (typeof body.title !== "string" || !body.title.trim())
         throw new HttpError(400, 'Expected { title: "...", description? }');
       const description = typeof body.description === "string" ? body.description : null;
-      if (managed()) return sendJson(res, 201, await createOrgGroup(body.title, description));
+      if (rulesManaged()) return sendJson(res, 201, await createOrgGroup(body.title, description));
       return sendJson(res, 201, { id: addGroup(body.title, description, "dashboard") });
     }
     if ((m = path.match(/^\/api\/rule-groups\/(\d+)$/))) {
@@ -545,7 +554,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         if (typeof body.title === "string") patch.title = body.title;
         if (typeof body.description === "string" || body.description === null) patch.description = body.description;
         if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
-        if (managed()) {
+        if (rulesManaged()) {
           if (patch.enabled !== undefined) throw new HttpError(403, "Rules are managed by your company.");
           if (!Object.keys(patch).length) throw new HttpError(400, "Expected { title?, description? }");
           return sendJson(res, 200, await updateOrgGroup(id, body.key, patch));
@@ -555,7 +564,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         return sendJson(res, 200, { ok: true });
       }
       if (method === "DELETE") {
-        if (managed()) return sendJson(res, 200, await removeOrgGroup(id, (await readBody(req)).key));
+        if (rulesManaged()) return sendJson(res, 200, await removeOrgGroup(id, (await readBody(req)).key));
         if (!removeGroup(id)) throw new HttpError(404, "Rule group not found");
         return sendJson(res, 200, { ok: true });
       }
@@ -672,9 +681,13 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
   const address = server.address();
   if (address && typeof address === "object") port = address.port;
 
-  // Uploads activity left over after the agent stopped. Rules are pulled at session start only.
-  // Every 5 minutes; no request when there is nothing to send. Never throws.
-  const syncTimer = setInterval(() => void maybeUploadActivity(), 5 * 60_000);
+  // Every 5 minutes, never throws. With Codex hooks a sync (activity, then the company content; a download only when
+  // its version changed): Codex syncs only when a chat sends its first message. Otherwise leftover activity only.
+  const filesAgent = () => codex.hooksInstalled() || opencode.hooksInstalled();
+  const syncTimer = setInterval(
+    () => void (filesAgent() ? maybeSync({ hooksInstalled: () => true }) : maybeUploadActivity()),
+    5 * 60_000
+  );
 
   return {
     server,

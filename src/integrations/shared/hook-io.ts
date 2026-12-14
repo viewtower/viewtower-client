@@ -11,7 +11,9 @@ export async function readHookInput<T>(): Promise<T> {
   return JSON.parse(text.replace(/^﻿/, "")) as T;
 }
 
-/** Writes the hook's answer. No output object means "no opinion". */
-export function reply(hookSpecificOutput?: Record<string, unknown>): void {
-  process.stdout.write(hookSpecificOutput ? JSON.stringify({ hookSpecificOutput }) : "{}");
+/** Writes the hook's answer. No output object means "no opinion"; `systemMessage` is shown to the user. */
+export function reply(hookSpecificOutput?: Record<string, unknown>, systemMessage?: string): void {
+  process.stdout.write(
+    JSON.stringify({ ...(hookSpecificOutput && { hookSpecificOutput }), ...(systemMessage && { systemMessage }) })
+  );
 }

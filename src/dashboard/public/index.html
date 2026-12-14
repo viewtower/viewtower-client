@@ -85,6 +85,12 @@
           <a href="#rules" data-page="rules"
             ><svg class="icon"><use href="#i-shield" /></svg><span class="lbl">Rules</span></a
           >
+          <a href="#skills" data-page="skills"
+            ><svg class="icon"><use href="#i-inbox" /></svg><span class="lbl">Skills</span></a
+          >
+          <a href="#connectors" data-page="connectors"
+            ><svg class="icon"><use href="#i-laptop" /></svg><span class="lbl">Connectors</span></a
+          >
           <a href="#savings" data-page="savings"
             ><svg class="icon"><use href="#i-feather" /></svg><span class="lbl">Token savings</span></a
           >
@@ -165,12 +171,24 @@
           </button>
           <span class="divider" aria-hidden="true"></span>
           <span class="crumb" id="crumb" aria-current="page">Activity</span>
+          <span class="topbar-title"
+            ><svg class="icon"><use href="#i-laptop" /></svg>Developer Dashboard</span
+          >
         </header>
         <div class="content">
           <div id="banner"></div>
 
           <!-- ---------- Activity ---------- -->
           <section id="page-calls" data-page-section>
+            <div class="state-card" data-off-card hidden>
+              <span class="state-icon"
+                ><svg class="icon"><use href="#i-activity" /></svg
+              ></span>
+              <span class="state-label">Disabled</span>
+              <h2>Activity tracking is disabled</h2>
+              <p>Your company doesn't track activity. Turned on locally, it stays on this machine and is not shared.</p>
+              <button type="button" class="btn primary" data-enable-local>Enable activity tracking locally</button>
+            </div>
             <div class="card">
               <div class="toolbar">
                 <label class="search"
@@ -200,6 +218,15 @@
 
           <!-- ---------- Token savings ---------- -->
           <section id="page-savings" data-page-section hidden>
+            <div class="state-card" data-savings-off hidden>
+              <span class="state-icon"
+                ><svg class="icon"><use href="#i-feather" /></svg
+              ></span>
+              <span class="state-label">Disabled</span>
+              <h2>Token savings are disabled</h2>
+              <p>Token savings shorten tool results for your agent, so it spends fewer tokens.</p>
+              <button type="button" class="btn primary" id="savings-enable">Enable token savings</button>
+            </div>
             <div id="strategies"></div>
             <p class="muted small">
               Each option shortens tool results where the integration supports replacement. <b>On</b> changes what the agent gets,
@@ -209,12 +236,46 @@
             </p>
           </section>
 
+          <!-- ---------- Skills and connectors (from the company, read-only) ---------- -->
+          <section id="page-skills" data-page-section hidden>
+            <div id="skills-state"></div>
+            <div class="card rules-card">
+              <div class="card-head">
+                <h2>Skills</h2>
+                <span class="sub" id="skills-count"></span><span class="grow"></span>
+                <label class="search search-narrow"
+                  ><svg class="icon"><use href="#i-search" /></svg
+                  ><input type="text" id="skills-filter" placeholder="Filter skills…"
+                /></label>
+              </div>
+              <div id="skills-list"></div>
+            </div>
+          </section>
+          <section id="page-connectors" data-page-section hidden>
+            <div id="connectors-state"></div>
+            <div class="card rules-card">
+              <div class="card-head">
+                <h2>Connectors</h2>
+                <span class="sub" id="connectors-count"></span><span class="grow"></span>
+                <label class="search search-narrow"
+                  ><svg class="icon"><use href="#i-search" /></svg
+                  ><input type="text" id="connectors-filter" placeholder="Filter connectors…"
+                /></label>
+              </div>
+              <div id="connectors-list"></div>
+            </div>
+          </section>
+
           <!-- ---------- Settings (local for now; later set by a managed workspace) ---------- -->
           <section id="page-settings" data-page-section hidden>
             <div class="card">
               <div class="setting">
                 <div class="setting-text">
-                  <b>Rules enforcement</b><span>Enforce blocks denied calls; Monitor only logs them; Off skips the checks.</span>
+                  <b>Rules enforcement</b
+                  ><span
+                    >Enforce blocks denied calls; Monitor only logs them; Off turns viewtower off: nothing is checked or
+                    recorded.</span
+                  >
                   <span data-mode-lock hidden>Set by your company. Change it in the portal.</span>
                 </div>
                 <div class="seg" id="set-mode">
@@ -224,8 +285,7 @@
               </div>
               <label class="setting">
                 <span class="setting-text"
-                  ><b>Token savings</b
-                  ><span>Shorten tool results for the agent. Off also hides the Token savings page.</span></span
+                  ><b>Token savings</b><span>Shorten tool results for the agent, so it spends fewer tokens.</span></span
                 >
                 <span class="switch"><input type="checkbox" data-feature="tokenSavings" /><span></span></span>
               </label>
@@ -271,6 +331,15 @@
 
           <!-- ---------- Rules ---------- -->
           <section id="page-rules" data-page-section hidden>
+            <div class="state-card" data-off-card hidden>
+              <span class="state-icon"
+                ><svg class="icon"><use href="#i-shield" /></svg
+              ></span>
+              <span class="state-label">Disabled</span>
+              <h2>Rules are disabled</h2>
+              <p>Your company doesn't use rules, so tool calls are not checked. Turned on locally, you set the rules here.</p>
+              <button type="button" class="btn primary" data-enable-local>Enable rules locally</button>
+            </div>
             <div class="page-head">
               <div class="actions">
                 <button class="btn" id="rules-test" title="See which rule and policy decide a tool call">

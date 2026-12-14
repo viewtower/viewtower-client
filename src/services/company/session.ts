@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { writeOrgContent } from "../../integrations/org-content";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -57,6 +58,11 @@ export async function login(server: string | undefined, open: (url: string) => v
   }
   // Before the new tokens exist: calls logged so far (any earlier user's) are never sent with them.
   markAllActivitySynced();
+  deleteSettings("notice:");
+  // The next sync fetches the full bundle: a version synced under another login may match the new company's.
+  deleteSettings("company:version");
+  // So a company without rules starts this login with the local mode off again.
+  deleteSettings("company:rules_enabled");
   const email = emailOf(tokens.access_token);
   storeTokens(tokens, email);
   setSetting("auth:token_url", cfg.token_url);
@@ -126,11 +132,25 @@ export function logout(): void {
   markAllActivitySynced(); // unsent calls of this user never go to the next one
   deleteSettings("auth:");
   deleteSettings("company:");
+  deleteSettings("notice:");
+  writeOrgContent([], []); // the company's skills and connectors leave with the login
+}
+
+/** The server ended the session (logged out elsewhere, expired, revoked): log out and leave a notice for the agent hooks. */
+export function expireSession(): void {
+  const email = getSetting("auth:email");
+  logout();
+  setSetting("notice:session_expired", email ?? "");
 }
 
 /** Logged in: the company controls this client's rules and settings. */
 export function managed(): boolean {
   return getSetting("auth:refresh_token") !== undefined;
+}
+
+/** Logged in and the company uses rules: its rules replace the local ones, which can't be edited here. */
+export function rulesManaged(): boolean {
+  return managed() && getSetting("company:rules_enabled") !== "false";
 }
 
 /** Logged in as an admin of the company: may write rules into the organisation. */
