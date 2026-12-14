@@ -76,7 +76,7 @@ export function integrationsFor(ids?: string): Integration[] {
   const list = [
     ...new Set(
       (ids ?? "")
-        .split(",")
+        .split(/[\s,]+/) // PowerShell turns an unquoted a,b into "a b"
         .map((id) => id.trim())
         .filter(Boolean)
     ),
