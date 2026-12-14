@@ -147,8 +147,8 @@ test("hooksInstalled is true only while every gateway hook is still registered",
 test("--agent takes a comma list: each name checked, a repeated one counted once", async () => {
   const { integrationsFor } = await import("../src/integrations");
   assert.deepEqual(
-    integrationsFor("claude, codex,claude").map((i) => i.name),
-    ["Claude Code", "Codex"]
+    integrationsFor("claude, codex,claude opencode").map((i) => i.name),
+    ["Claude Code", "Codex", "opencode"]
   );
   assert.throws(() => integrationsFor("claude,cursor"), /Unknown agent "cursor"/);
   assert.throws(() => integrationsFor(","), /explicit "--agent/);
