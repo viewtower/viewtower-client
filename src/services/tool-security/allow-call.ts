@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { currentUser } from "../../helpers/user";
 import { transaction } from "../../storage/database";
 import { upsertEnabledRule } from "../../storage/tables/tool-rules";
+import type { Found } from "./matching/engine";
 import { parseRule } from "./matching/pattern";
 import { suggestRules } from "./matching/suggest";
 import { approvedGroupId, evaluateCall, resolveGroup } from "./rules";
@@ -17,7 +18,8 @@ export interface CallRef {
 
 export type AllowOptions =
   | { state: "allowed" }
-  | { state: "denied-by-rule"; rule: { id: number; rule: string; note: string | null; group: string | null } }
+  | { state: "denied-by-rule"; rule: { id: number; rule: string; note: string | null; group: string | null }; found?: Found }
+  | { state: "uninspectable"; detail: string }
   | { state: "unlisted"; uncovered: string[]; exact: string[]; broad: string[] };
 
 /** Evaluates the call against the current rules (they may have changed since it ran). */
@@ -26,8 +28,13 @@ export function allowOptions(call: CallRef): AllowOptions {
   if (verdict.decision === "allow") return { state: "allowed" };
   if (verdict.reason === "rule") {
     const r = verdict.rule;
-    return { state: "denied-by-rule", rule: { id: r.id, rule: r.rule, note: r.note, group: r.group_title ?? null } };
+    return {
+      state: "denied-by-rule",
+      rule: { id: r.id, rule: r.rule, note: r.note, group: r.group_title ?? null },
+      found: verdict.found,
+    };
   }
+  if (verdict.reason === "uninspectable") return { state: "uninspectable", detail: verdict.detail };
   const suggestions = suggestRules(
     verdict.evaluatedToolName ?? call.toolName,
     verdict.subject,
@@ -57,6 +64,8 @@ export function allowCall(
     throw new Error(
       `Deny rule #${options.rule.id} ${options.rule.rule} blocks this call; deny rules always win over allow rules.`
     );
+  if (options.state === "uninspectable")
+    throw new Error(`The script could not be inspected (${options.detail}); an allow rule cannot cover it.`);
 
   const rules = choice.custom?.length ? choice.custom : choice.broad ? options.broad : options.exact;
   if (rules.length === 0) throw new Error("There is no suggested rule for this call; enter one yourself.");

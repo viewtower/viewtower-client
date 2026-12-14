@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
@@ -558,10 +558,10 @@ test("captured prompts without calls are visible, filterable and reachable by en
 
 test("environment settings: features are on by default and can be switched off", async () => {
   const stats = async () => (await (await api("GET", "/api/stats")).json()) as { features: Record<string, boolean> };
-  assert.deepEqual((await stats()).features, { traces: true, pipelines: true, tokenSavings: true });
+  assert.deepEqual((await stats()).features, { traces: true, pipelines: true, tokenSavings: true, scriptInspection: true });
   const res = await api("PUT", "/api/features", { feature: "tokenSavings", on: false });
   assert.equal(res.status, 200);
-  assert.deepEqual((await stats()).features, { traces: true, pipelines: true, tokenSavings: false });
+  assert.deepEqual((await stats()).features, { traces: true, pipelines: true, tokenSavings: false, scriptInspection: true });
   assert.equal((await api("PUT", "/api/features", { feature: "nope", on: false })).status, 400);
   assert.equal((await api("PUT", "/api/features", { feature: "traces", on: "no" })).status, 400);
   await api("PUT", "/api/features", { feature: "tokenSavings", on: true });
@@ -613,6 +613,26 @@ test("environment settings: the gateway skips token savings, trace files and the
   for (const f of ["traces", "pipelines", "tokenSavings"] as const) store.setFeature(f, true);
 });
 
+test("script inspection follows the setting", async () => {
+  const { allowOptions } = await import("../src/services/tool-security/allow-call");
+  const project = mkdtempSync(join(dir, "scripts-"));
+  writeFileSync(join(project, "a.py"), 'open(".env")\n');
+  writeFileSync(join(project, "big.py"), "#" + "a".repeat(1024 * 1024));
+  const found = (command: string) => {
+    const v = store.evaluateCall("Bash", { command }, project);
+    return v.decision === "deny" && v.reason === "rule" ? v.found?.kind : v.decision === "deny" ? v.reason : v.decision;
+  };
+  assert.equal(found("python3 a.py"), "script");
+  assert.deepEqual(allowOptions({ toolName: "Bash", toolInput: { command: "python3 big.py" }, cwd: project }), {
+    state: "uninspectable",
+    detail: "larger than 1 MB",
+  });
+  store.setFeature("scriptInspection", false);
+  assert.notEqual(found("python3 a.py"), "script");
+  assert.notEqual(found("python3 big.py"), "uninspectable");
+  store.setFeature("scriptInspection", true);
+});
+
 test("token is created once and reused", async () => {
   const { startDashboard } = await import("../src/dashboard/server");
   const { addSetting, getSetting } = await import("../src/storage/tables/settings");
@@ -655,4 +675,59 @@ test("portInUse", async () => {
   const closed = (probe.address() as AddressInfo).port;
   await new Promise((resolve) => probe.close(resolve));
   assert.equal(await portInUse(closed), false);
+});
+
+test("a denied call shows what triggered it: script content, an uninspectable script, a wildcard", async () => {
+  const gateway = await import("../src/services/gateway");
+  const project = mkdtempSync(join(dir, "deny-details-"));
+  mkdirSync(join(project, "scripts"));
+  writeFileSync(join(project, ".env"), "KEY=1");
+  writeFileSync(join(project, "scripts", "analyze.py"), 'from pathlib import Path\nPath(".env").read_text()\n');
+  writeFileSync(join(project, "scripts", "big.py"), "#" + "a".repeat(1024 * 1024));
+  store.setFeature("scriptInspection", true);
+  const call = (toolUseId: string, command: string) => {
+    gateway.beforeToolCall({ toolUseId, toolName: "Bash", toolInput: { command }, cwd: project, sessionId: "s-deny" });
+    return db.callIdForToolUse(toolUseId)!;
+  };
+  const detail = async (id: number) =>
+    (await (await api("GET", `/api/calls/${id}`)).json()) as {
+      decision: string;
+      reason: { kind: string; found?: unknown; detail?: string };
+    };
+
+  const analyzeId = call("deny-analyze", "python3 scripts/analyze.py");
+  const analyze = await detail(analyzeId);
+  assert.equal(analyze.decision, "denied");
+  assert.equal(analyze.reason.kind, "rule");
+  assert.deepEqual(analyze.reason.found, { kind: "script", file: "scripts/analyze.py", value: ".env" });
+
+  const big = await detail(call("deny-big", "python3 scripts/big.py"));
+  assert.deepEqual(big.reason, { kind: "uninspectable", detail: "larger than 1 MB" });
+
+  const wildcard = await detail(call("deny-wildcard", "cat .en?"));
+  assert.deepEqual(wildcard.reason.found, { kind: "wildcard", value: ".env" });
+
+  const plain = await detail(call("deny-rm", "rm -rf build"));
+  assert.equal(plain.reason.kind, "rule");
+  assert.equal(plain.reason.found, null);
+  assert.equal((await detail(call("deny-unlisted", "docker run nginx"))).reason.kind, "unlisted");
+
+  const allow = (await (await api("GET", `/api/calls/${analyzeId}/allow`)).json()) as {
+    state: string;
+    found?: { file?: string };
+  };
+  assert.equal(allow.state, "denied-by-rule");
+  assert.equal(allow.found?.file, "scripts/analyze.py");
+
+  store.setMode("monitor");
+  try {
+    const logged = await detail(call("deny-monitor", "python3 scripts/analyze.py"));
+    assert.equal(logged.decision, "would_deny");
+    assert.deepEqual(logged.reason.found, { kind: "script", file: "scripts/analyze.py", value: ".env" });
+    const bigLogged = await detail(call("deny-monitor-big", "python3 scripts/big.py"));
+    assert.equal(bigLogged.decision, "would_deny");
+    assert.deepEqual(bigLogged.reason, { kind: "uninspectable", detail: "larger than 1 MB" });
+  } finally {
+    store.setMode("enforce");
+  }
 });

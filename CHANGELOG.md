@@ -4,6 +4,7 @@ Notable changes for each release are listed here. This changelog follows [Keep a
 
 ## Unreleased
 
+- **Script content check:** Deny rules also apply to the content of local scripts a command runs (and their local imports), to shell wildcards that expand to a denied file, and to recursive searches (`grep -r`, `rg --hidden`, the Grep tool) that would read one. Script inspection can be switched off on the Settings page.
 - **opencode support:** `init --agent opencode` installs a viewtower plugin for opencode. Rules, activity, prompts, traces and shell output reduction work like in Claude Code.
 - **Default rules v16:** Rules regrouped by feature and extended to many more tech stacks (npm, pnpm, yarn, bun, Python, Go, Rust, Java, .NET, PHP, Ruby and more), with stronger secret, Git and database protection.
 - **Tech stacks:** Rules can name the tech stacks they are for. Switch stacks off on the Settings page to ignore their allow rules; deny rules always apply.

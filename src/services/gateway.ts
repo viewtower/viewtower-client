@@ -31,7 +31,7 @@ export interface AfterToolCall {
   updatedResponse?: unknown;
 }
 
-const ALLOWED: SecurityCheck = { decision: "allowed", ruleId: null, message: null };
+const ALLOWED: SecurityCheck = { decision: "allowed", ruleId: null, message: null, inspectError: null, found: null };
 
 export interface GatewayCapabilities {
   replaceOutput?: boolean;
@@ -131,6 +131,8 @@ function record(call: ToolCall, check: SecurityCheck): void {
     inputTokens: inputTokens(call.toolInput),
     decision: check.decision,
     ruleId: check.ruleId,
+    inspectError: check.inspectError,
+    found: check.found,
   });
   emitEvent({
     type: "pre",

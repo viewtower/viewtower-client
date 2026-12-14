@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { currentUser } from "../../helpers/user";
-import { disabledStacks } from "../settings";
+import { disabledStacks, features } from "../settings";
 import * as groupTable from "../../storage/tables/rule-groups";
 import * as ruleTable from "../../storage/tables/tool-rules";
 import { evaluate, type Rule, type Verdict } from "./matching/engine";
@@ -136,5 +136,8 @@ export function setRuleSource(source: RuleSource): void {
 }
 
 export function evaluateCall(toolName: string, toolInput: unknown, cwd: string): Verdict {
-  return evaluate({ toolName, toolInput, cwd, home: homedir() }, activeRuleSource.loadRules());
+  return evaluate(
+    { toolName, toolInput, cwd, home: homedir(), inspectScripts: features().scriptInspection },
+    activeRuleSource.loadRules()
+  );
 }

@@ -3,8 +3,8 @@ import { getSetting, listSettings, setSetting } from "../../storage/tables/setti
 // Gateway-wide settings: enforcement mode, and features that can be switched off. Set locally in the
 // dashboard for now; later a managed workspace will set them.
 
-/** Features that can be switched off, all on by default: trace files, CI report setup, token savings. */
-export const FEATURES = ["traces", "pipelines", "tokenSavings"] as const;
+/** Features that can be switched off, all on by default: trace files, CI report setup, token savings, script inspection. */
+export const FEATURES = ["traces", "pipelines", "tokenSavings", "scriptInspection"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 export function features(): Record<Feature, boolean> {

@@ -22,7 +22,13 @@ interface ActivityRow {
   occurred_at: string | null;
   original_result_tokens: number | null;
   actual_result_tokens: number | null;
+  inspect_error: string | null;
+  found_kind: string | null;
+  found_file: string | null;
 }
+
+/** Cuts by code points like the server's max_length; a UTF-16 slice can split an emoji, which the server rejects. */
+const cut = (s: string | null, n: number) => (s === null ? null : Array.from(s).slice(0, n).join(""));
 
 /** Starts uploads from now: calls logged before the login are never sent. */
 export function markAllActivitySynced(): void {
@@ -44,7 +50,8 @@ export async function uploadActivity(): Promise<number> {
   const rows = sql(
     `SELECT c.id, c.tool_use_id, c.session_id, c.integration AS agent, c.tool_name, c.decision, r.rule,
             COALESCE(c.started_at, c.completed_at) AS occurred_at,
-            c.result_tokens AS original_result_tokens, c.result_tokens_after AS actual_result_tokens
+            c.result_tokens AS original_result_tokens, c.result_tokens_after AS actual_result_tokens,
+            c.inspect_error, c.found_kind, c.found_file
        FROM tool_calls c LEFT JOIN tool_rules r ON r.id = c.rule_id
       WHERE c.synced = 0 AND (c.completed_at IS NOT NULL OR c.decision = 'denied')
       ORDER BY c.id LIMIT ?`
@@ -53,7 +60,12 @@ export async function uploadActivity(): Promise<number> {
 
   const events = rows
     .filter((r) => decisions.includes(r.decision))
-    .map(({ id: _id, occurred_at, ...r }) => ({ ...r, occurred_at: occurred_at ?? new Date().toISOString() }));
+    .map(({ id: _id, occurred_at, inspect_error, found_file, ...r }) => ({
+      ...r,
+      occurred_at: occurred_at ?? new Date().toISOString(),
+      inspect_error: cut(inspect_error, 256),
+      found_file: cut(found_file, 1024),
+    }));
   if (events.length) await post("/client/activity", { events }, true);
   // Skipped (not opted-in) calls are marked too: they are never sent, even if the company opts in later.
   const ids = rows.map((r) => r.id);

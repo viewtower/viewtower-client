@@ -102,6 +102,7 @@ class HttpError extends Error {
 
 /** Why a call got its decision: the matching rule (deny, or the allow rule that covered it), or no allow rule. */
 function decisionReason(row: ToolCallRow) {
+  if (row.inspect_error !== null) return { kind: "uninspectable", detail: row.inspect_error };
   if (row.rule_id !== null) {
     const rule = getRule(row.rule_id);
     return {
@@ -112,6 +113,7 @@ function decisionReason(row: ToolCallRow) {
       note: rule?.note ?? null,
       group: rule?.group_title ?? null,
       deleted: !rule,
+      found: row.found_kind ? { kind: row.found_kind, file: row.found_file ?? undefined, value: row.found_value } : null,
     };
   }
   if (row.decision === "denied" || row.decision === "would_deny") return { kind: "unlisted" };
@@ -189,6 +191,8 @@ function toVerdict(v: Verdict) {
     reason: v.decision === "deny" ? v.reason : null,
     rule: v.decision === "deny" && v.reason === "rule" ? ref(v.rule) : null,
     matched: v.decision === "deny" && v.reason === "rule" ? v.matched : null,
+    found: v.decision === "deny" && v.reason === "rule" ? (v.found ?? null) : null,
+    detail: v.decision === "deny" && v.reason === "uninspectable" ? v.detail : null,
     parts: v.parts.map((p) => ({ part: p.part, allowedBy: ref(p.allowedBy) })),
   };
 }

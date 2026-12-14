@@ -1,4 +1,4 @@
-import type { Verdict } from "./matching/engine";
+import type { Found, Verdict } from "./matching/engine";
 import { managed } from "../company/session";
 
 // Text returned to the agent session as the deny reason when a call is denied.
@@ -19,6 +19,13 @@ function nextSteps(): string {
   ].join("\n");
 }
 
+/** Where a deny rule matched outside the command text. */
+function foundLine(found: Found): string {
+  if (found.kind === "script") return `Found in script \`${found.file}\`: \`${found.value}\`.`;
+  if (found.kind === "wildcard") return `The wildcard expands to \`${found.value}\`.`;
+  return `The search would read \`${found.value}\`. Search a narrower folder instead.`;
+}
+
 function describeCall(toolName: string, verdict: Verdict): string {
   return verdict.subject ? `${toolName}: \`${verdict.subject.value}\`` : `the ${toolName} tool`;
 }
@@ -33,6 +40,17 @@ export function denyMessage(toolName: string, verdict: Verdict): string {
       `⛔ Denied by the viewtower: ${describeCall(toolName, verdict)}`,
       ...(policy ? [policy] : []),
       `It matches deny rule #${verdict.rule.id} \`${verdict.rule.rule}\`${note}.`,
+      ...(verdict.found ? [foundLine(verdict.found)] : []),
+      "",
+      nextSteps(),
+    ].join("\n");
+  }
+
+  if (verdict.reason === "uninspectable") {
+    return [
+      `⛔ Denied by the viewtower: ${describeCall(toolName, verdict)}`,
+      `The script could not be inspected: ${verdict.detail}.`,
+      'If the script is trusted, the user can switch off "Script inspection" in the dashboard settings.',
       "",
       nextSteps(),
     ].join("\n");
