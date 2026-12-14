@@ -15,7 +15,7 @@ export function installHooks(options: { path?: string } & shared.HookCommandOpti
     capturePrompts: true,
     recordFailures: true,
   });
-  // The company's skills and connectors: a plugin Claude fetches from viewtower at each session start.
+  // The organization's skills and connectors: a plugin Claude fetches from viewtower at each session start.
   registerOrgPlugin({ settingsPath: result.path, command: shared.cliCommand("claude-plugin", options) });
   return result;
 }

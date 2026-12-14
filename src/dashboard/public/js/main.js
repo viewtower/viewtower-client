@@ -54,11 +54,11 @@ function renderStats() {
     b.disabled = !!s.modeLocked;
     // Keep the button's own tooltip to restore after a lock.
     b.dataset.title ??= b.title;
-    b.title = s.modeLocked ? "Set by your company" : b.dataset.title;
+    b.title = s.modeLocked ? "Set by your organization" : b.dataset.title;
   });
   // Features: the settings page's switches; token savings off hides its page, menu item and stat card.
   $$("#page-settings [data-feature]").forEach((input) => (input.checked = featureOn(input.dataset.feature)));
-  // Traces and pipelines come from the company when logged in; token savings stay the developer's choice.
+  // Traces and pipelines come from the organization when logged in; token savings stay the developer's choice.
   const traces = $('#page-settings [data-feature="traces"]');
   traces.disabled = !!s.featuresLocked;
   traces.closest(".setting").classList.toggle("disabled", traces.disabled);
@@ -78,15 +78,18 @@ function renderStats() {
   $(".stat-saved").hidden = !savings;
   // Mode off checks nothing, so there are no denied calls to count.
   $(".stat-denied").hidden = s.mode === "off";
-  // "Set by your company" lines on the settings page. The sidebar mode switch only shows while the developer may choose.
+  // "Set by your organization" lines on the settings page. The sidebar mode switch only shows while the developer may choose.
   $$("[data-mode-lock]").forEach((el) => (el.hidden = !s.modeLocked));
-  // A company without rules, mode off: no sidebar switch (it has no Off), and Activity and Rules show only their "enable locally" card.
-  const off = !!s.companyRulesOff && s.mode === "off";
-  $("#side-mode").hidden = !!s.modeLocked || off;
+  // Mode off: Activity and Rules show only their "turn on" card, worded for an organization without rules or the developer's
+  // own choice. An organization without rules hides the sidebar switch (it has no Off); a developer's Off keeps it to switch back.
+  const off = s.mode === "off";
+  const companyOff = !!s.companyRulesOff && off;
+  $("#side-mode").hidden = !!s.modeLocked || companyOff;
   $$("[data-off-card]").forEach((card) => {
     card.hidden = !off;
-    card.closest("section").classList.toggle("company-off", off);
+    card.closest("section").classList.toggle("mode-off", off);
   });
+  $$("[data-off]").forEach((el) => (el.hidden = el.dataset.off !== (companyOff ? "company" : "self")));
   // Two stat cards, for all projects: "saved 11k of 74k", and denied calls.
   const t = s.tokens || {};
   const share = pct(t.savedTokens, t.resultTokens);
@@ -131,7 +134,7 @@ $("#savings-enable").addEventListener(
   })
 );
 
-// "Enable … locally" (company without rules): one mode for rules and activity, so both turn on with Monitor.
+// "Enable … locally" (organization without rules): one mode for rules and activity, so both turn on with Monitor.
 $$("[data-enable-local]").forEach((b) =>
   b.addEventListener(
     "click",
@@ -166,17 +169,17 @@ document.addEventListener("keydown", (e) => {
     $("#env").focus();
   }
 });
-/** Signed in: the environment button and menu show the company login instead of "Local environment". Read-only. */
+/** Signed in: the environment button and menu show the organization login instead of "Local environment". Read-only. */
 function renderEnv(c) {
   if (!c?.managed) return;
   const synced = c.lastSync ? `synced ${fmtTime(c.lastSync)}` : "not synced yet";
   // Long emails are cut with an ellipsis: the whole button and menu head show the full one on hover.
   $("#env-name").textContent = $("#env").title = c.email ?? "Signed in";
-  $("#env-sub").textContent = "Company workspace";
+  $("#env-sub").textContent = "Organization workspace";
   $("#logout").hidden = false;
   $("#env-menu-name").textContent = $(".env-menu-head").title = c.email ?? "Signed in";
   $("#env-menu-sub").textContent =
-    `Rules and company settings come from your company${c.version !== null ? ` (rules v${c.version}, ${synced})` : ` (${synced})`}.`;
+    `Rules and organization settings come from your organization${c.version !== null ? ` (rules v${c.version}, ${synced})` : ` (${synced})`}.`;
 }
 
 // ---------- settings page ----------
