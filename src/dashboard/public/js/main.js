@@ -154,7 +154,8 @@ function setEnvMenu(open) {
 }
 $("#env").addEventListener("click", () => setEnvMenu($("#env-menu").hidden));
 // Reload: rules, mode and features unlock, and the menu shows the local environment again.
-$("#logout").addEventListener("click", () =>
+$("#logout").addEventListener(
+  "click",
   guard(async () => {
     await api("POST", "/api/logout");
     location.reload();
