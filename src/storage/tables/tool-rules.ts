@@ -78,16 +78,26 @@ export function insertRule(r: NewRule): number | null {
 
 /**
  * Inserts a rule, or re-enables it if it already exists. Returns its id. An existing rule sitting
- * in a switched-off group moves to the given group, and its tech stacks become "general", so the
- * rule really takes effect.
+ * in a switched-off group moves to the given group, so the rule really takes effect. Given tech stacks
+ * and a given note replace the old ones; without stacks the rule becomes "general".
  */
 export function upsertEnabledRule(r: NewRule): number {
   const row = sql(
-    `INSERT INTO tool_rules (effect, rule, note, enabled, source, created_at, created_by, group_id) VALUES (?, ?, ?, 1, ?, ?, ?, ?)
-     ON CONFLICT (effect, rule) DO UPDATE SET enabled = 1, tech_stacks = '["general"]',
+    `INSERT INTO tool_rules (effect, rule, note, enabled, source, created_at, created_by, group_id, tech_stacks) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)
+     ON CONFLICT (effect, rule) DO UPDATE SET enabled = 1, tech_stacks = COALESCE(excluded.tech_stacks, '["general"]'),
+       note = COALESCE(excluded.note, tool_rules.note),
        group_id = CASE WHEN (SELECT enabled FROM rule_groups WHERE id = tool_rules.group_id) = 1 THEN group_id ELSE excluded.group_id END
      RETURNING id`
-  ).get(r.effect, r.rule, r.note, r.source, new Date().toISOString(), r.createdBy, r.groupId) as { id: number };
+  ).get(
+    r.effect,
+    r.rule,
+    r.note,
+    r.source,
+    new Date().toISOString(),
+    r.createdBy,
+    r.groupId,
+    r.techStacks?.length ? JSON.stringify(r.techStacks) : null
+  ) as { id: number };
   return row.id;
 }
 

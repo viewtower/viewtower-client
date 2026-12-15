@@ -31,7 +31,7 @@ export interface CompanyConfig {
 
 // Bump when the client starts reading a new bundle field: an upgraded client then fetches the full bundle once
 // instead of reporting its version as current.
-const BUNDLE_FORMAT = "3";
+const BUNDLE_FORMAT = "4";
 
 export interface OrgSkill {
   name: string;
@@ -54,7 +54,13 @@ export interface SyncBundle {
     id: string;
     title: string;
     subtitle: string | null;
-    rules: Array<{ skill: string; command: string | null; comment: string | null; allowed: boolean }>;
+    rules: Array<{
+      skill: string;
+      command: string | null;
+      comment: string | null;
+      techstack_labels?: string[];
+      allowed: boolean;
+    }>;
   }>;
   // Missing on older servers, empty when the company turned the type off.
   skills?: OrgSkill[];
@@ -101,7 +107,13 @@ export function toRuleFile(bundle: SyncBundle): RuleFile {
           logError("sync", err);
           continue;
         }
-        (r.allowed ? allow : deny).push({ rule, ...(r.comment ? { note: r.comment } : {}) });
+        // Blank or non-string labels are dropped here: the rule file reader would reject the whole group.
+        const stacks = (r.techstack_labels ?? []).filter((s) => typeof s === "string" && s.trim());
+        (r.allowed ? allow : deny).push({
+          rule,
+          ...(r.comment ? { note: r.comment } : {}),
+          ...(stacks.length ? { techStacks: stacks } : {}),
+        });
       }
       return {
         id: `company-${g.id}`.toLowerCase(),

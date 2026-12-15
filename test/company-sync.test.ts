@@ -114,7 +114,7 @@ test("a client without the current bundle format sends no version", async () => 
   const calls = stubFetch(() => [200, BUNDLE]);
   await m.syncNow(true);
   assert.deepEqual(calls[0].body, { hooks_installed: true });
-  assert.equal(m.getSetting("company:format"), "3");
+  assert.equal(m.getSetting("company:format"), "4");
 });
 
 test("claude-plugin (run by Claude at session start) syncs and prints the org plugin folder; logged out it is empty", async () => {

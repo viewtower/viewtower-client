@@ -1,6 +1,6 @@
 // Allow dialog: add an allow rule for a denied call, straight from its details.
 // A company admin adds it to the organisation instead, into one of the company's rule groups.
-import { $, $$, api, esc, guard, toast } from "./core.js";
+import { $, $$, api, esc, guard, loadStackOptions, parseStacks, toast } from "./core.js";
 import { orgAdmin } from "./format.js";
 
 const dialog = $("#allow-dialog");
@@ -58,6 +58,10 @@ function render(call, o, groups) {
     </div>
     <div class="allow-row">${groupSelect(groups)}<span class="grow"></span>
       <button class="btn sm" type="button" data-act="custom-toggle">Custom rule…</button></div>
+    <div class="allow-row">
+      <input type="text" data-note placeholder="Comment (optional)" aria-label="Comment" />
+      <input type="text" data-stacks list="stack-options" placeholder="Tech stacks, e.g. npm, python (optional)" aria-label="Tech stacks" />
+    </div>
     ${org && !companyGroups(groups).length ? '<div class="allow-meta">Create a rule group in the portal first.</div>' : ""}
     <div class="allow-custom" hidden>
       <textarea class="mono" aria-label="Allow rules, one per line">${esc(o.broad.join("\n"))}</textarea>
@@ -69,6 +73,7 @@ function render(call, o, groups) {
 export async function openAllowDialog(call, { onChange = () => {}, onLeave = () => {} } = {}) {
   const [options, groups] = await Promise.all([api("GET", `/api/calls/${call.id}/allow`), api("GET", "/api/rule-groups")]);
   current = { call, groups, onChange, onLeave };
+  loadStackOptions();
   $("#allow-title").textContent =
     orgAdmin() && options.state === "unlisted" ? "Add allow rule to organisation" : "Allow this call";
   $("#allow-body").innerHTML = render(call, options, groups);
@@ -100,7 +105,11 @@ $("#allow-body").addEventListener(
       const r = await api("POST", `/api/calls/${current.call.id}/remove-deny`, { rule: btn.dataset.rule });
       toast(`Deny rule removed from organisation${r.synced === false ? ". Applies on next sync." : ""}`);
     } else {
-      const body = { mode: act };
+      const body = {
+        mode: act,
+        note: $("#allow-body [data-note]").value,
+        techStacks: parseStacks($("#allow-body [data-stacks]").value),
+      };
       if (act === "custom") body.rule = $("#allow-body textarea").value;
       const group = $("#allow-body [data-group]").value;
       if (group) body.groupId = Number(group);
