@@ -79,11 +79,12 @@ export function addRule(
   rule: string,
   note: string | null,
   source: string,
-  group?: number | string | null
+  group?: number | string | null,
+  techStacks: string[] | null = null
 ): number {
   parseRule(rule); // validates, throws on malformed input
   const groupId = resolveGroup(group);
-  const id = ruleTable.insertRule({ effect, rule: rule.trim(), note, source, createdBy: currentUser(), groupId });
+  const id = ruleTable.insertRule({ effect, rule: rule.trim(), note, source, createdBy: currentUser(), groupId, techStacks });
   if (id === null) throw new Error(`The ${effect} rule ${rule.trim()} already exists.`);
   return id;
 }

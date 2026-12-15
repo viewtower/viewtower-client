@@ -265,6 +265,20 @@ function parseIdParam(value: string): number {
   return id;
 }
 
+/** A rule's comment from a request body: trimmed, null when blank. */
+function optNote(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
+/** Tech stacks from a request body: trimmed, lowercased, deduped; null when none are left. */
+function optStacks(v: unknown): string[] | null {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || v.some((s) => typeof s !== "string"))
+    throw new HttpError(400, 'techStacks must be a list of names, e.g. ["npm"]');
+  const names = [...new Set(v.map((s: string) => s.trim().toLowerCase()).filter(Boolean))];
+  return names.length ? names : null;
+}
+
 // ---------- static files ----------
 
 const PUBLIC_DIR = join(__dirname, "public");
@@ -453,13 +467,22 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
           throw new HttpError(400, 'mode must be "exact", "broad" or "custom"');
         }
         const group = typeof body.groupId === "number" ? body.groupId : null;
+        const note = optNote(body.note);
+        const techStacks = optStacks(body.techStacks);
         if (rulesManaged())
           return sendJson(
             res,
             200,
-            await addOrgRules(pickRules(callRef(row), { broad: mode === "broad", custom }), "allow", group, body.groupKey, null)
+            await addOrgRules(
+              pickRules(callRef(row), { broad: mode === "broad", custom }),
+              "allow",
+              group,
+              body.groupKey,
+              note,
+              techStacks
+            )
           );
-        return sendJson(res, 200, allowCall(callRef(row), { broad: mode === "broad", custom, group }));
+        return sendJson(res, 200, allowCall(callRef(row), { broad: mode === "broad", custom, group, note, techStacks }));
       }
     }
     if (method === "POST" && (m = path.match(/^\/api\/calls\/(\d+)\/remove-deny$/))) {
@@ -502,12 +525,13 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       const effect = body.effect;
       const rule = typeof body.rule === "string" ? body.rule.trim() : "";
       if ((effect !== "allow" && effect !== "deny") || !rule) {
-        throw new HttpError(400, 'Expected { effect: "allow" | "deny", rule: "Tool(pattern)", note? }');
+        throw new HttpError(400, 'Expected { effect: "allow" | "deny", rule: "Tool(pattern)", note?, techStacks? }');
       }
-      const note = typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
+      const note = optNote(body.note);
+      const techStacks = optStacks(body.techStacks);
       const groupId = typeof body.groupId === "number" ? body.groupId : null;
-      if (rulesManaged()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note));
-      return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId) });
+      if (rulesManaged()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note, techStacks));
+      return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId, techStacks) });
     }
     if (method === "POST" && path === "/api/rules/test") {
       const body = await readBody(req);

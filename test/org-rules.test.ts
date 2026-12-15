@@ -169,7 +169,7 @@ test("admin adds a rule to a company group, then the local rules sync", async ()
       ["POST", "/client/sync"],
     ]
   );
-  assert.deepEqual(calls[0].body, { skill: "Bash", command: "ls", comment: null, allowed: true });
+  assert.deepEqual(calls[0].body, { skill: "Bash", command: "ls", comment: null, techstack_labels: [], allowed: true });
   assert.equal(
     m.listRules().some((r) => r.rule === "Bash(ls)" && r.group_id === localGroupId(GIT)),
     true
@@ -399,7 +399,13 @@ test("admin allows a call broadly: the rule goes to the org, then the local rule
       ["POST", "/client/sync"],
     ]
   );
-  assert.deepEqual(calls[0].body, { skill: "Bash", command: "docker compose *", comment: null, allowed: true });
+  assert.deepEqual(calls[0].body, {
+    skill: "Bash",
+    command: "docker compose *",
+    comment: null,
+    techstack_labels: [],
+    allowed: true,
+  });
 });
 
 test("several rules: a later one failing still syncs the ones already added", async () => {
@@ -474,4 +480,67 @@ test("member: rule and group writes stay refused", async () => {
   assert.equal(res.status, 403);
   assert.equal(calls.length, 0);
   m.logout();
+});
+
+test("admin allow with a note and tech stacks sends them to the org, stacks normalized", async () => {
+  await managedAs(true);
+  const id = logCall("docker compose ps", "would_deny");
+  const calls = stubFetch((method, path) => (path.endsWith("/rules") ? [201, {}] : [200, BUNDLE(true)]));
+  const res = await api("POST", `/api/calls/${id}/allow`, {
+    mode: "broad",
+    note: "why",
+    techStacks: ["NPM", " npm ", "general"],
+    groupId: localGroupId(GIT),
+    groupKey: `company-${GIT}`,
+  });
+  globalThis.fetch = realFetch;
+  assert.equal(res.status, 200);
+  assert.deepEqual(calls[0].body, {
+    skill: "Bash",
+    command: "docker compose *",
+    comment: "why",
+    techstack_labels: ["npm"],
+    allowed: true,
+  });
+});
+
+test("admin add with a note and tech stacks sends them to the org", async () => {
+  await managedAs(true);
+  const calls = stubFetch((method, path) => (path.endsWith("/rules") ? [201, { id: "r-new" }] : [200, BUNDLE(true)]));
+  const res = await api("POST", "/api/rules", {
+    effect: "allow",
+    rule: "Bash(ls)",
+    note: "n",
+    techStacks: ["python"],
+    groupId: localGroupId(GIT),
+    groupKey: `company-${GIT}`,
+  });
+  globalThis.fetch = realFetch;
+  assert.equal(res.status, 201);
+  assert.deepEqual(calls[0].body, { skill: "Bash", command: "ls", comment: "n", techstack_labels: ["python"], allowed: true });
+});
+
+test("sync maps the company's tech stacks onto local rules; none means all stacks", async () => {
+  await managedAs(true);
+  stubFetch(() => [
+    200,
+    {
+      ...BUNDLE(true),
+      rule_groups: [
+        {
+          id: GIT,
+          title: "Git",
+          subtitle: null,
+          rules: [
+            { skill: "Bash", command: "ls", comment: null, allowed: true, techstack_labels: ["NPM"] },
+            { skill: "Bash", command: "pwd", comment: null, allowed: true, techstack_labels: [] },
+          ],
+        },
+      ],
+    },
+  ]);
+  await m.syncNow(true);
+  globalThis.fetch = realFetch;
+  assert.equal(m.listRules().find((r) => r.rule === "Bash(ls)")?.tech_stacks, '["npm"]');
+  assert.equal(m.listRules().find((r) => r.rule === "Bash(pwd)")?.tech_stacks, null);
 });
