@@ -19,7 +19,7 @@ let transactionDepth = 0;
 
 export function getDb(): DatabaseSync {
   if (db) return db;
-  // Owner-only: the database holds the company login tokens (modes are ignored on Windows).
+  // Owner-only: the database holds the organization login tokens (modes are ignored on Windows).
   mkdirSync(GATEWAY_DIR, { recursive: true, mode: 0o700 });
   db = open();
   migrate(db);

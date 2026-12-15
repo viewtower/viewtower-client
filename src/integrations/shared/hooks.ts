@@ -69,5 +69,5 @@ export async function runIntegrationHook(phase: string, integration: Integration
 function sessionExpiredNotice(): string | undefined {
   const email = getSetting("notice:session_expired");
   if (email === undefined) return undefined;
-  return `viewtower: your company session${email ? ` (${email})` : ""} has expired, company rules are no longer synced. Run: viewtower login`;
+  return `viewtower: your organization session${email ? ` (${email})` : ""} has expired, organization rules are no longer synced. Run: viewtower login`;
 }

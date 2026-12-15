@@ -151,10 +151,16 @@ export async function syncNow(hooksInstalled: boolean): Promise<{ version: numbe
     setFeature("pipelines", cfg.enable_github_pipeline);
     // A company without rules sends none (removed above) and fixes no mode: the developer decides, starting with
     // the mode off once (first sync of a login, or when the company turns rules off), so the client does nothing unexpected.
+    // Likewise rules turning on (first sync of a login, or the company enables them) start Monitor and token savings once.
     const rulesOn = cfg.rules_enabled !== false;
-    if (!rulesOn && getSetting("company:rules_enabled") !== "false") {
+    const before = getSetting("company:rules_enabled");
+    if (!rulesOn && before !== "false") {
       setMode("off");
       setFeature("tokenSavings", false);
+    }
+    if (rulesOn && before !== "true") {
+      setMode("monitor");
+      setFeature("tokenSavings", true);
     }
     setSetting("company:rules_enabled", String(rulesOn));
     // Read by getMode(); the developer's own mode stays stored underneath. Logout deletes it.

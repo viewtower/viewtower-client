@@ -2,8 +2,8 @@
 import { $, $$, api, esc, guard, loadStackOptions, parseStacks, state, toast, token } from "./core.js";
 import { fmtTime, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
 
-// An admin's delete goes to the organisation, so the confirm says so.
-const orgNote = () => (orgAdmin() ? "\nRemoves this for all organisation members." : "");
+// An admin's delete goes to the organization, so the confirm says so.
+const orgNote = () => (orgAdmin() ? "\nRemoves this for all organization members." : "");
 // An org write the server took but couldn't sync yet shows up here only after the next sync.
 const later = (r) => (r.synced === false ? ". Applies on next sync." : "");
 // Sent with every write: an org write checks the ids still name these (a sync renumbers them).
@@ -274,7 +274,7 @@ $("#rule-groups").addEventListener(
           groupId: g.id,
           groupKey: g.key,
         });
-        toast(r.id ? `Added rule #${r.id}` : `Added to organisation${later(r)}`);
+        toast(r.id ? `Added rule #${r.id}` : `Added to organization${later(r)}`);
       } finally {
         btn.disabled = false;
         btn.classList.remove("loading");
@@ -548,7 +548,7 @@ $("#import-apply").addEventListener(
 export function renderDefaultsBanner() {
   const d = state.defaults;
   const el = $("#defaults-banner");
-  // Company rules replace the defaults, so the managed line takes the banner's place.
+  // organization rules replace the defaults, so the managed line takes the banner's place.
   const c = state.company;
   // Page-level editing buttons; export and the test box stay usable. An admin adds groups in the portal's place, but import and reset stay local.
   const admin = orgAdmin();
@@ -564,7 +564,7 @@ export function renderDefaultsBanner() {
   }
   if (c?.rulesManaged && !admin) $("#group-new").hidden = true;
   if (admin) {
-    el.innerHTML = `<div class="banner info"><div class="banner-text">Managed by your company · changes apply to the whole organisation</div></div>`;
+    el.innerHTML = `<div class="banner info"><div class="banner-text">Managed by your organization · changes apply to the whole organization</div></div>`;
     return;
   }
   if (c?.managed && !c.rulesManaged) {
@@ -573,7 +573,7 @@ export function renderDefaultsBanner() {
   }
   if (c?.managed) {
     const synced = c.lastSync ? `synced ${fmtTime(c.lastSync)}` : "not synced yet";
-    el.innerHTML = `<div class="banner info"><div class="banner-text">Managed by your company${c.version !== null ? ` · rules v${c.version}` : ""} · ${esc(synced)}. Rules can only be changed in the portal.</div></div>`;
+    el.innerHTML = `<div class="banner info"><div class="banner-text">Managed by your organization${c.version !== null ? ` · rules v${c.version}` : ""} · ${esc(synced)}. Rules can only be changed in the portal.</div></div>`;
     return;
   }
   if (!d || d.importedVersion >= d.version) {
