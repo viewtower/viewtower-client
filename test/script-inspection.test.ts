@@ -102,7 +102,7 @@ test("python -m module resolves to a local file", () => {
   const dir = project({ "tools/dump.py": SECRET_READ, ".env": "KEY=1" });
   const v = bash(dir, "python3 -m tools.dump", true);
   assert.ok(v.decision === "deny" && v.reason === "rule");
-  assert.equal(v.found?.file, join("tools", "dump.py"));
+  assert.equal(v.found?.file, "tools/dump.py");
 });
 
 test("package imports are not followed", () => {
@@ -144,7 +144,7 @@ test("python -m package runs its __main__.py", () => {
   const dir = project({ "tools/__init__.py": "", "tools/__main__.py": SECRET_READ, ".env": "KEY=1" });
   const v = bash(dir, "python3 -m tools", true);
   assert.ok(v.decision === "deny" && v.reason === "rule");
-  assert.equal(v.found?.file, join("tools", "__main__.py"));
+  assert.equal(v.found?.file, "tools/__main__.py");
 });
 
 test("interpreter option values are not taken as the script", () => {
@@ -161,7 +161,7 @@ test("a cd earlier in the command moves the script lookup", () => {
   const dir = project({ "scripts/analyze.py": SECRET_READ, ".env": "KEY=1" });
   const v = bash(dir, "cd scripts && python3 analyze.py", true);
   assert.ok(v.decision === "deny" && v.reason === "rule");
-  assert.equal(v.found?.file, join("scripts", "analyze.py"));
+  assert.equal(v.found?.file, "scripts/analyze.py");
 });
 
 test("missing script is not content-checked", () => {
@@ -277,7 +277,7 @@ test("python runs the parent package __init__.py of a dotted module", () => {
   const dir = project({ ".env": "KEY=1", "tools/__init__.py": SECRET_READ, "tools/dump.py": "print(1)\n" });
   const v = bash(dir, "python3 -m tools.dump", true);
   assert.ok(v.decision === "deny" && v.reason === "rule");
-  assert.equal(v.found?.file, join("tools", "__init__.py"));
+  assert.equal(v.found?.file, "tools/__init__.py");
   const pkg = { ".env": "KEY=1", "pkg/__init__.py": SECRET_READ, "pkg/mod.py": "def f(): pass\n" };
   assert.equal(outcome(bash(project({ ...pkg, "main.py": "from pkg.mod import f\n" }), "python3 main.py", true)), "deny:rule");
   assert.equal(outcome(bash(project({ ...pkg, "main.py": "import pkg.mod\n" }), "python3 main.py", true)), "deny:rule");

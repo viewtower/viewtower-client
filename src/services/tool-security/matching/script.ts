@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { denyHit, type Rule } from "./engine";
 import { expandBraces, expandWildcards } from "./paths";
+import { normalizePath } from "./pattern";
 
 // Script inspection: the content of a script a command runs, and its local imports, is checked against
 // the deny rules. The literals in it are checked as a path and as a shell command.
@@ -223,7 +224,7 @@ export function scriptHit(part: string, cwd: string, home: string, rules: Rule[]
   const inspected = inspectScripts(entries, cwd, at);
   if ("uninspectable" in inspected) return inspected;
   for (const file of inspected.files) {
-    const where = relative(cwd, file.path);
+    const where = normalizePath(relative(cwd, file.path));
     for (const value of new Set(literals(file.content))) {
       const rule =
         denyHit({ toolName: "Read", toolInput: { file_path: resolve(at, value) }, cwd, home }, rules) ??
