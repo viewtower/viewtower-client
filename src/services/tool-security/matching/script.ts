@@ -61,7 +61,7 @@ function localFile(path: string, cwd: string): string | null {
 /** The parent packages' __init__.py files of a dotted module (Python runs them first). */
 function parentInits(mod: string): string[] {
   const names = mod.split(".");
-  return names.slice(1).map((_, i) => join(...names.slice(0, i + 1), "__init__.py"));
+  return names.slice(1).map((_, i) => [...names.slice(0, i + 1), "__init__.py"].join("/"));
 }
 
 function pythonModule(base: string, mod: string, cwd: string): string[] {
@@ -101,8 +101,9 @@ export function scriptsRun(part: string, cwd: string, at = cwd, home = ""): stri
     if (m) {
       const mod = m[1] || rest[i + 1];
       if (!mod) break;
-      const stem = join(...mod.split("."));
-      scripts.push(...parentInits(mod), `${stem}.py`, join(stem, "__main__.py"), join(stem, "__init__.py"));
+      // "/" not join(): local() treats a backslash as a shell escape, so Windows separators would be dropped.
+      const stem = mod.split(".").join("/");
+      scripts.push(...parentInits(mod), `${stem}.py`, `${stem}/__main__.py`, `${stem}/__init__.py`);
       break;
     }
     if (valueOpts.has(rest[i])) i++;
