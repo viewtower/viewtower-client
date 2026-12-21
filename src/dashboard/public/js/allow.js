@@ -1,7 +1,7 @@
 // Allow dialog: add an allow rule for a denied call, straight from its details.
 // An organization admin adds it to the organization instead, into one of the organization's rule groups.
 import { $, $$, api, esc, guard, loadStackOptions, parseStacks, toast } from "./core.js";
-import { orgAdmin } from "./format.js";
+import { foundLine, orgAdmin } from "./format.js";
 
 const dialog = $("#allow-dialog");
 let current = null; // { call, groups, onChange, onLeave }
@@ -35,6 +35,7 @@ function render(call, o, groups) {
     const r = o.rule;
     return `${head}
       <div>Denied by deny rule #${r.id} <code>${esc(r.rule)}</code>${r.group ? ` · ${esc(r.group)}` : ""}${r.note ? ` · ${esc(r.note)}` : ""}</div>
+      ${o.found ? `<div>${foundLine(o.found)}</div>` : ""}
       <div class="allow-meta">Deny rules always win over allow rules, so adding an allow rule would not change this. Switch the deny rule off to let calls like this through.</div>
       <div class="allow-row">${
         orgAdmin()
@@ -42,6 +43,10 @@ function render(call, o, groups) {
           : `<button class="btn sm ghost-danger" type="button" data-act="disable" data-rule="${r.id}">Switch off rule #${r.id}</button>`
       }
         <a href="#rules">Open the rules</a></div>`;
+  }
+  if (o.state === "uninspectable") {
+    return `${head}<div>The script could not be inspected: ${esc(o.detail)}.</div>
+      <div class="allow-meta">An allow rule cannot cover it. If the script is trusted, switch off Script inspection in the Settings.</div>`;
   }
   const rules = (list) => list.map((x) => `<code>${esc(x)}</code>`).join("<br>");
   // Org admin: every choice adds to the organization; with no organization group there is nowhere to add.

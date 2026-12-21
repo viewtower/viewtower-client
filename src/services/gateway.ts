@@ -133,6 +133,8 @@ function record(call: ToolCall, check: SecurityCheck): void {
     inputTokens: inputTokens(call.toolInput),
     decision: check.decision,
     ruleId: check.ruleId,
+    inspectError: check.inspectError,
+    found: check.found,
   });
   emitEvent({
     type: "pre",

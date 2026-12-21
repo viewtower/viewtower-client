@@ -291,3 +291,8 @@ test("tool calls: start and completion end up in one row; unknown completions ar
   calls.completeCall({ ...base, toolUseId: "c2", toolResult: { stdout: "b" } });
   assert.equal(calls.listRecentCalls(5).find((r) => r.tool_use_id === "c2")?.decision, "observed");
 });
+
+test("tool calls keep why a call was denied: inspection error and the found script, wildcard or search", () => {
+  const columns = (db.getDb().prepare("PRAGMA table_info(tool_calls)").all() as Array<{ name: string }>).map((c) => c.name);
+  assert.ok(["inspect_error", "found_kind", "found_file", "found_value"].every((c) => columns.includes(c)));
+});

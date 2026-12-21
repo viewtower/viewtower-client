@@ -192,6 +192,14 @@ Rules decide which tool calls are allowed. They are grouped under plain-language
 
 In paths, `*` matches within one folder and `**` matches across folders. `{cwd}`, `{home}` and `{tmp}` stand for the project, home and temp folders.
 
+**Deny rules also check what a command reads, not only its text:**
+
+- **Script content:** when a command runs a local script (`python3 scripts/analyze.py`, `node run.js`, `./run.sh`), viewtower reads the script and the local files it imports, and checks the quoted strings in them against the deny rules, both as a file path and as a shell command. Shell scripts are also checked line by line. Only deny rules apply. Turn this off with **Script inspection** on the Settings page.
+- **Wildcards:** `cat .en?` or `head .[e]nv` is checked after it expands to the files it matches.
+- **Recursive search:** `grep -r KEY .`, `rg --hidden KEY` and the Grep tool on a folder are checked for files a deny rule covers. Plain `rg` and the Glob tool are not affected. Wildcard and search checks are always on.
+
+A script that cannot be inspected (over 1 MB, binary, or more than 50 files through its imports) is blocked. Turn off Script inspection to run it.
+
 **A call was blocked and you need it?** Open it on the Activity page and choose **Allow this call…**. viewtower suggests an exact rule and a broader one; pick the narrowest that works. If a _deny_ rule blocked it, an allow rule can't override it. Edit or turn off that deny rule instead.
 
 **Share rules:** use **Export** and **Import…** on the Rules page. Import shows a preview first. **Add** keeps your rules; **Replace** removes them first.
@@ -372,7 +380,7 @@ Once you're logged in:
 
 - **Your company's rules replace your local rules** and are updated automatically whenever a new agent session starts.
 - **Your organization can set the mode** to enforce or monitor. The dashboard then shows _"Set by your organization"_. If it doesn't set one, you choose.
-- **Activity metadata is shared with your company**, only for the decisions your company opted into: tool name, decision, matching rule, agent, session and time. **The tool's input and result are never sent.** Calls made before you logged in are never sent.
+- **Activity metadata is shared with your company**, only for the decisions your company opted into: tool name, decision, matching rule, agent, session and time. For a denied call it also sends why: the script inspection error, and the kind (script, wildcard or search) of what a deny rule matched and, for a script, its path relative to the project folder. **The tool's input and result, and the matched script text, are never sent.** Calls made before you logged in are never sent.
 
 To disconnect:
 
@@ -420,6 +428,8 @@ Only when you [log in to a company](#managed-mode-company-login) does the client
 viewtower is a **guardrail, not a sandbox.** It checks each tool call against your rules. An agent can still do something risky through a command you allowed, for example by running a script from the project. For a hard boundary, use OS or container isolation as well.
 
 Traces only cover what the agent writes through its own tools. Code that a script, formatter or generator produces is not counted as AI code.
+
+Script inspection reads literal strings only. Concatenated or computed paths (`".e" + "nv"`) and imports of installed packages are not followed. Recursive search skips `node_modules` and `.git` and stops after 5000 entries, and then allows the call.
 
 ### Contributing
 
