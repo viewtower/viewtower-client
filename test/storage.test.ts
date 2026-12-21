@@ -96,6 +96,14 @@ test("rules: duplicates are rejected, approving re-enables an existing rule", ()
   rules.setRuleEnabled(id, false);
   assert.equal(rules.upsertEnabledRule(rule), id);
   assert.equal(rules.getRule(id)?.enabled, 1);
+
+  // Given stacks and note replace the old ones; without stacks the rule becomes general, the note stays.
+  rules.upsertEnabledRule({ ...rule, note: "x", techStacks: ["npm"] });
+  assert.equal(rules.getRule(id)?.note, "x");
+  assert.equal(rules.getRule(id)?.tech_stacks, '["npm"]');
+  rules.upsertEnabledRule(rule);
+  assert.equal(rules.getRule(id)?.note, "x");
+  assert.equal(rules.getRule(id)?.tech_stacks, '["general"]');
 });
 
 test("rule groups: a switched-off group switches its rules off, deleting it deletes them", () => {
