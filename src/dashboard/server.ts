@@ -215,13 +215,13 @@ function stats() {
     deniedCalls: countDeniedCalls(),
     tokens: tokenTotals(),
     modeLocked: companyMode() !== undefined,
-    // Logged in to a company that uses rules: rules and rule groups can't be changed here (the API refuses).
+    // Logged in to an organization that uses rules: rules and rule groups can't be changed here (the API refuses).
     rulesLocked: rulesManaged(),
-    // Logged in: traces and pipelines come from the company, also when it doesn't use rules.
+    // Logged in: traces and pipelines come from the organization, also when it doesn't use rules.
     featuresLocked: managed(),
-    // Logged in to a company that doesn't use rules: the developer turns tracking on locally (Activity and Rules pages).
+    // Logged in to an organization that doesn't use rules: the developer turns tracking on locally (Activity and Rules pages).
     companyRulesOff: managed() && !rulesManaged(),
-    // Logged in as an admin: rule writes go into the organisation.
+    // Logged in as an admin: rule writes go into the organization.
     isAdmin: rulesManaged() && isAdmin(),
   };
 }
@@ -267,6 +267,20 @@ function parseIdParam(value: string): number {
   const id = Number(value);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, `Invalid id "${value}"`);
   return id;
+}
+
+/** A rule's comment from a request body: trimmed, null when blank. */
+function optNote(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
+/** Tech stacks from a request body: trimmed, lowercased, deduped; null when none are left. */
+function optStacks(v: unknown): string[] | null {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || v.some((s) => typeof s !== "string"))
+    throw new HttpError(400, 'techStacks must be a list of names, e.g. ["npm"]');
+  const names = [...new Set(v.map((s: string) => s.trim().toLowerCase()).filter(Boolean))];
+  return names.length ? names : null;
 }
 
 // ---------- static files ----------
@@ -354,15 +368,15 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
     const path = url.pathname;
     let m: RegExpMatchArray | null;
 
-    // Logged in: rules and features come from the company and can't be changed here (testing a call still works).
-    // An admin writes rules into the organisation, except import and reset, which stay local.
+    // Logged in: rules and features come from the organization and can't be changed here (testing a call still works).
+    // An admin writes rules into the organization, except import and reset, which stay local.
     const ruleWrite =
       method !== "GET" &&
       method !== "HEAD" &&
       /^\/api\/(rules|rule-groups|calls\/\d+\/(allow|remove-deny))/.test(path) &&
       path !== "/api/rules/test";
     if (rulesManaged() && ruleWrite && (!isAdmin() || /^\/api\/rules\/(import|reset)/.test(path)))
-      throw new HttpError(403, "Rules are managed by your company.");
+      throw new HttpError(403, "Rules are managed by your organization.");
 
     if (method === "POST" && path === "/api/stop") {
       sendJson(res, 200, { ok: true });
@@ -457,13 +471,22 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
           throw new HttpError(400, 'mode must be "exact", "broad" or "custom"');
         }
         const group = typeof body.groupId === "number" ? body.groupId : null;
+        const note = optNote(body.note);
+        const techStacks = optStacks(body.techStacks);
         if (rulesManaged())
           return sendJson(
             res,
             200,
-            await addOrgRules(pickRules(callRef(row), { broad: mode === "broad", custom }), "allow", group, body.groupKey, null)
+            await addOrgRules(
+              pickRules(callRef(row), { broad: mode === "broad", custom }),
+              "allow",
+              group,
+              body.groupKey,
+              note,
+              techStacks
+            )
           );
-        return sendJson(res, 200, allowCall(callRef(row), { broad: mode === "broad", custom, group }));
+        return sendJson(res, 200, allowCall(callRef(row), { broad: mode === "broad", custom, group, note, techStacks }));
       }
     }
     if (method === "POST" && (m = path.match(/^\/api\/calls\/(\d+)\/remove-deny$/))) {
@@ -506,12 +529,13 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       const effect = body.effect;
       const rule = typeof body.rule === "string" ? body.rule.trim() : "";
       if ((effect !== "allow" && effect !== "deny") || !rule) {
-        throw new HttpError(400, 'Expected { effect: "allow" | "deny", rule: "Tool(pattern)", note? }');
+        throw new HttpError(400, 'Expected { effect: "allow" | "deny", rule: "Tool(pattern)", note?, techStacks? }');
       }
-      const note = typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
+      const note = optNote(body.note);
+      const techStacks = optStacks(body.techStacks);
       const groupId = typeof body.groupId === "number" ? body.groupId : null;
-      if (rulesManaged()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note));
-      return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId) });
+      if (rulesManaged()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note, techStacks));
+      return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId, techStacks) });
     }
     if (method === "POST" && path === "/api/rules/test") {
       const body = await readBody(req);
@@ -527,7 +551,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         if (typeof body.enabled !== "boolean" && typeof body.groupId !== "number")
           throw new HttpError(400, "Expected { enabled: boolean } or { groupId: number }");
         if (rulesManaged()) {
-          if (typeof body.enabled === "boolean") throw new HttpError(403, "Rules are managed by your company.");
+          if (typeof body.enabled === "boolean") throw new HttpError(403, "Rules are managed by your organization.");
           return sendJson(res, 200, await moveOrgRule(id, body, body.groupId as number, body.groupKey));
         }
         if (typeof body.groupId === "number" && !moveRule(id, body.groupId)) throw new HttpError(404, "Rule not found");
@@ -559,7 +583,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         if (typeof body.description === "string" || body.description === null) patch.description = body.description;
         if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
         if (rulesManaged()) {
-          if (patch.enabled !== undefined) throw new HttpError(403, "Rules are managed by your company.");
+          if (patch.enabled !== undefined) throw new HttpError(403, "Rules are managed by your organization.");
           if (!Object.keys(patch).length) throw new HttpError(400, "Expected { title?, description? }");
           return sendJson(res, 200, await updateOrgGroup(id, body.key, patch));
         }
@@ -577,7 +601,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
     if (path === "/api/mode") {
       if (method === "GET") return sendJson(res, 200, { mode: effectiveMode() });
       if (method === "PUT") {
-        if (companyMode()) throw new HttpError(403, "Mode is managed by your company.");
+        if (companyMode()) throw new HttpError(403, "Mode is managed by your organization.");
         const body = await readBody(req);
         if (!MODES.includes(body.mode as Mode)) throw new HttpError(400, `mode must be one of ${MODES.join(", ")}`);
         setMode(body.mode as Mode);
@@ -590,7 +614,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       if (!FEATURES.includes(body.feature as Feature) || typeof body.on !== "boolean")
         throw new HttpError(400, `Expected { feature: ${FEATURES.join(" | ")}, on: boolean }`);
       // Traces and pipelines come from the company config; token savings stay the developer's choice.
-      if (managed() && body.feature !== "tokenSavings") throw new HttpError(403, "Rules are managed by your company.");
+      if (managed() && body.feature !== "tokenSavings") throw new HttpError(403, "Rules are managed by your organization.");
       setFeature(body.feature as Feature, body.on);
       return sendJson(res, 200, { features: features() });
     }

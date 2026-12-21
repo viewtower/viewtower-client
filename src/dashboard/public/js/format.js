@@ -28,16 +28,16 @@ export const decisionBadge = (d) =>
 
 // ---------- why a call was allowed or blocked ----------
 export const isBlocked = (c) => c.decision === "denied" || c.decision === "would_deny";
-/** Disables a control while the company manages the rules and this user can't write them, with the reason as its tooltip. */
+/** Disables a control while the organization manages the rules and this user can't write them, with the reason as its tooltip. */
 export const lockedAttrs = () => (state.stats?.rulesLocked && !state.stats?.isAdmin ? ` disabled title="${LOCKED_HINT}"` : "");
-/** Company-managed admin: rule writes go into the organisation. */
+/** Organization-managed admin: rule writes go into the organization. */
 export const orgAdmin = () => !!state.stats?.rulesLocked && !!state.stats?.isAdmin;
-export const LOCKED_HINT = "Managed by your company. Change it in the portal.";
+export const LOCKED_HINT = "Managed by your organization. Change it in the portal.";
 const allowButton = () => {
   if (!state.stats?.rulesLocked)
     return `<div><button class="btn sm primary" type="button" data-allow>Allow this call…</button></div>`;
   if (!state.stats.isAdmin) return `<div class="muted">Ask your org admin to allow this!</div>`;
-  return `<div><button class="btn sm primary" type="button" data-allow>Add rule to organisation…</button></div>`;
+  return `<div><button class="btn sm primary" type="button" data-allow>Add rule to organization…</button></div>`;
 };
 
 /** What a deny rule matched outside the command, in short (plain text). */

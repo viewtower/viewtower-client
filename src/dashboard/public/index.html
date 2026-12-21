@@ -126,10 +126,10 @@
                 <span class="pip"></span>Monitor
               </button>
             </div>
-            <div class="mode-hint" data-mode-lock hidden>Set by your company</div>
+            <div class="mode-hint" data-mode-lock hidden>Set by your organization</div>
           </div>
           <div class="conn" id="conn" hidden><span class="dot down"></span><span>Reconnecting…</span></div>
-          <!-- Today always local. Later: sign in here to a managed workspace, which syncs the company's rules and settings. -->
+          <!-- Today always local. Later: sign in here to a managed workspace, which syncs the organization's rules and settings. -->
           <div class="env-wrap">
             <div class="env-menu" id="env-menu" hidden>
               <div class="env-menu-head">
@@ -185,9 +185,15 @@
                 ><svg class="icon"><use href="#i-activity" /></svg
               ></span>
               <span class="state-label">Disabled</span>
-              <h2>Activity tracking is disabled</h2>
-              <p>Your company doesn't track activity. Turned on locally, it stays on this machine and is not shared.</p>
-              <button type="button" class="btn primary" data-enable-local>Enable activity tracking locally</button>
+              <h2 data-off="company">Activity tracking is disabled</h2>
+              <h2 data-off="self">Activity tracking is off</h2>
+              <p data-off="company">
+                Your organization doesn't track activity. Turned on locally, it stays on this machine and is not shared.
+              </p>
+              <p data-off="self">viewtower is turned off on this machine. Turn it on to track activity and apply the rules.</p>
+              <button type="button" class="btn primary" data-enable-local>
+                <span data-off="company">Enable activity tracking locally</span><span data-off="self">Turn on (Monitor)</span>
+              </button>
             </div>
             <div class="card">
               <div class="toolbar">
@@ -236,7 +242,7 @@
             </p>
           </section>
 
-          <!-- ---------- Skills and connectors (from the company, read-only) ---------- -->
+          <!-- ---------- Skills and connectors (from the organization, read-only) ---------- -->
           <section id="page-skills" data-page-section hidden>
             <div id="skills-state"></div>
             <div class="card rules-card">
@@ -276,7 +282,7 @@
                     >Enforce blocks denied calls; Monitor only logs them; Off turns viewtower off: nothing is checked or
                     recorded.</span
                   >
-                  <span data-mode-lock hidden>Set by your company. Change it in the portal.</span>
+                  <span data-mode-lock hidden>Set by your organization. Change it in the portal.</span>
                 </div>
                 <div class="seg" id="set-mode">
                   <button type="button" data-mode="enforce">Enforce</button
@@ -334,7 +340,7 @@
             </div>
             <p class="muted small">
               These settings apply to every project on this machine. Later, signing in to a managed workspace will set them for
-              your company.
+              your organization.
             </p>
           </section>
 
@@ -345,9 +351,17 @@
                 ><svg class="icon"><use href="#i-shield" /></svg
               ></span>
               <span class="state-label">Disabled</span>
-              <h2>Rules are disabled</h2>
-              <p>Your company doesn't use rules, so tool calls are not checked. Turned on locally, you set the rules here.</p>
-              <button type="button" class="btn primary" data-enable-local>Enable rules locally</button>
+              <h2 data-off="company">Rules are disabled</h2>
+              <h2 data-off="self">Rules are off</h2>
+              <p data-off="company">
+                Your organization doesn't use rules, so tool calls are not checked. Turned on locally, you set the rules here.
+              </p>
+              <p data-off="self">
+                viewtower is turned off on this machine, so tool calls are not checked. Turn it on to apply the rules.
+              </p>
+              <button type="button" class="btn primary" data-enable-local>
+                <span data-off="company">Enable rules locally</span><span data-off="self">Turn on (Monitor)</span>
+              </button>
             </div>
             <div class="page-head">
               <div class="actions">
@@ -514,6 +528,7 @@
       <div class="modal-body" id="allow-body"></div>
     </dialog>
 
+    <datalist id="stack-options"></datalist>
     <div id="toast"></div>
 
     <script type="module" src="/js/main.js"></script>

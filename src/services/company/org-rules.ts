@@ -5,7 +5,7 @@ import { parseRule } from "../tool-security/matching/pattern";
 import { request } from "./api";
 import { syncNow } from "./sync";
 
-// Admin writes to the organisation: the company server takes each change, then a sync applies it here.
+// Admin writes to the organization: the company server takes each change, then a sync applies it here.
 // A sync that fails after a successful write is reported as synced: false, not thrown.
 
 const PREFIX = "company-";
@@ -65,9 +65,12 @@ export async function addOrgRules(
   effect: "allow" | "deny",
   localGroupId: number | null,
   groupKey: unknown,
-  note: string | null
+  note: string | null,
+  techStacks: string[] | null = null
 ): Promise<{ rules: string[]; synced: boolean }> {
   const group = targetUuid(localGroupId, groupKey);
+  // "general" means all stacks; the portal never stores it as a label.
+  const labels = (techStacks ?? []).filter((s) => s !== "general");
   let added = 0;
   try {
     for (const rule of rules) {
@@ -75,7 +78,7 @@ export async function addOrgRules(
       await request(
         "POST",
         `/rule-groups/${group}/rules`,
-        { skill: tool, command: pattern, comment: note, allowed: effect === "allow" },
+        { skill: tool, command: pattern, comment: note, techstack_labels: labels, allowed: effect === "allow" },
         true
       );
       added++;

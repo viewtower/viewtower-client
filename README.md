@@ -68,14 +68,14 @@ The job sets itself up the first time your agent writes code in a project. Trace
 
 This repository is the **viewtower client**. You can use it in two ways:
 
-|                                     | **Open source** (this repo) | **Managed** by [viewtower.ai](https://viewtower.ai)            |
-| ----------------------------------- | --------------------------- | -------------------------------------------------------------- |
-| Rules, dashboard, CI report         | ✅                          | ✅                                                             |
-| Token savings                       | ✅                          | ✅                                                             |
-| Who sets the rules                  | You, on your machine        | Your company, synced to every developer                        |
-| Team-wide audit trail               | –                           | ✅                                                             |
-| Company-wide mode (enforce/monitor) | –                           | ✅                                                             |
-| Price                               | Free, forever               | Free for up to 3 users, then [see plans](https://viewtower.ai) |
+|                                          | **Open source** (this repo) | **Managed** by [viewtower.ai](https://viewtower.ai)            |
+| ---------------------------------------- | --------------------------- | -------------------------------------------------------------- |
+| Rules, dashboard, CI report              | ✅                          | ✅                                                             |
+| Token savings                            | ✅                          | ✅                                                             |
+| Who sets the rules                       | You, on your machine        | Your organization, synced to every developer                   |
+| Team-wide audit trail                    | –                           | ✅                                                             |
+| organization-wide mode (enforce/monitor) | –                           | ✅                                                             |
+| Price                                    | Free, forever               | Free for up to 3 users, then [see plans](https://viewtower.ai) |
 
 Both use the same client. Login with your viewtower.ai user with:
 
@@ -83,7 +83,7 @@ Both use the same client. Login with your viewtower.ai user with:
 npx viewtower login
 ```
 
-**Running AI coding across a team?** Set guardrails once, roll them out to everyone, and get clear audits. Your company sets the guardrails. Your developers keep choosing their tools.
+**Running AI coding across a team?** Set guardrails once, roll them out to everyone, and get clear audits. Your organization sets the guardrails. Your developers keep choosing their tools.
 👉 **[Get started at viewtower.ai](https://viewtower.ai)**. Takes 5 minutes, no credit card.
 
 ---
@@ -98,7 +98,7 @@ npx viewtower login
 6. [AI change report in CI](#ai-change-report-in-ci)
 7. [AI coding traces](#ai-coding-traces)
 8. [Token savings](#token-savings)
-9. [Managed mode (company login)](#managed-mode-company-login)
+9. [Managed mode (organization login)](#managed-mode-organization-login)
 10. [Command line](#command-line)
 11. [Data and privacy](#data-and-privacy)
 12. [Limitations](#limitations)
@@ -379,7 +379,7 @@ npx viewtower init --agent claude --login        # install and log in in one ste
 Once you're logged in:
 
 - **Your company's rules replace your local rules** and are updated automatically whenever a new agent session starts.
-- **Your company can set the mode** to enforce or monitor. The dashboard then shows _"Set by your company"_. If it doesn't set one, you choose.
+- **Your organization can set the mode** to enforce or monitor. The dashboard then shows _"Set by your organization"_. If it doesn't set one, you choose.
 - **Activity metadata is shared with your company**, only for the decisions your company opted into: tool name, decision, matching rule, agent, session and time. For a denied call it also sends why: the script inspection error, and the kind (script, wildcard or search) of what a deny rule matched and, for a script, its path relative to the project folder. **The tool's input and result, and the matched script text, are never sent.** Calls made before you logged in are never sent.
 
 To disconnect:

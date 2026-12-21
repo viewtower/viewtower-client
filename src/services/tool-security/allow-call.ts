@@ -73,7 +73,13 @@ export function pickRules(call: CallRef, choice: { broad?: boolean; custom?: str
  */
 export function allowCall(
   call: CallRef,
-  choice: { broad?: boolean; custom?: string[]; group?: number | string | null }
+  choice: {
+    broad?: boolean;
+    custom?: string[];
+    group?: number | string | null;
+    note?: string | null;
+    techStacks?: string[] | null;
+  }
 ): AllowResult {
   const rules = pickRules(call, choice);
   const user = currentUser();
@@ -81,7 +87,15 @@ export function allowCall(
     const groupId =
       choice.group === undefined || choice.group === null || choice.group === "" ? approvedGroupId() : resolveGroup(choice.group);
     const ruleIds = rules.map((rule) =>
-      upsertEnabledRule({ effect: "allow", rule, note: null, source: "activity", createdBy: user, groupId })
+      upsertEnabledRule({
+        effect: "allow",
+        rule,
+        note: choice.note ?? null,
+        source: "activity",
+        createdBy: user,
+        groupId,
+        techStacks: choice.techStacks ?? null,
+      })
     );
     return { ruleIds, rules };
   });

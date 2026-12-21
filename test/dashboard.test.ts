@@ -571,6 +571,40 @@ test("environment settings: features are on by default and can be switched off",
   await api("PUT", "/api/features", { feature: "tokenSavings", on: true });
 });
 
+test("allow from the activity keeps the note and tech stacks; without them the rule has none", async () => {
+  const id = logUnlisted("make build", "allow-notes");
+  const res = await api("POST", `/api/calls/${id}/allow`, { mode: "broad", note: "why", techStacks: ["npm"] });
+  assert.equal(res.status, 200);
+  const [rule] = ((await res.json()) as { rules: string[] }).rules;
+  const row = store.listRules().find((r) => r.rule === rule)!;
+  assert.equal(row.note, "why");
+  assert.equal(row.tech_stacks, '["npm"]');
+
+  const plain = logUnlisted("make test", "allow-plain");
+  const [plainRule] = ((await (await api("POST", `/api/calls/${plain}/allow`, { mode: "exact" })).json()) as { rules: string[] })
+    .rules;
+  const plainRow = store.listRules().find((r) => r.rule === plainRule)!;
+  assert.equal(plainRow.note, null);
+  assert.equal(plainRow.tech_stacks, null);
+});
+
+test("rules page add keeps the tech stacks", async () => {
+  const res = await api("POST", "/api/rules", { effect: "allow", rule: "Bash(foo)", techStacks: ["go"] });
+  assert.equal(res.status, 201);
+  assert.equal(store.listRules().find((r) => r.rule === "Bash(foo)")?.tech_stacks, '["go"]');
+});
+
+test("tech stacks must be a list of names, on both add paths", async () => {
+  assert.equal((await api("POST", "/api/rules", { effect: "allow", rule: "Bash(bad)", techStacks: "npm" })).status, 400);
+  assert.equal((await api("POST", "/api/rules", { effect: "allow", rule: "Bash(bad)", techStacks: [1] })).status, 400);
+  const id = logUnlisted("make clean", "allow-bad");
+  assert.equal((await api("POST", `/api/calls/${id}/allow`, { mode: "exact", techStacks: "npm" })).status, 400);
+  assert.equal(
+    store.listRules().some((r) => r.rule === "Bash(bad)"),
+    false
+  );
+});
+
 test("environment settings: tech stacks are on by default and can be switched off", async () => {
   const stacks = async () =>
     ((await (await api("GET", "/api/stacks")).json()) as { stacks: Array<{ name: string; on: boolean }> }).stacks;

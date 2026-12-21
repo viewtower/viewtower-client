@@ -114,7 +114,7 @@ test("a client without the current bundle format sends no version", async () => 
   const calls = stubFetch(() => [200, BUNDLE]);
   await m.syncNow(true);
   assert.deepEqual(calls[0].body, { hooks_installed: true });
-  assert.equal(m.getSetting("company:format"), "3");
+  assert.equal(m.getSetting("company:format"), "4");
 });
 
 test("claude-plugin (run by Claude at session start) syncs and prints the org plugin folder; logged out it is empty", async () => {
@@ -268,6 +268,20 @@ test("a company without rules: its rules go, its mode doesn't apply, the local m
   await m.syncNow(true);
   assert.equal(m.getMode(), "enforce");
   assert.equal(rulesManaged(), true);
+
+  // Off again, then on with developers_choice: Monitor and token savings start once, then the developer decides.
+  stubFetch(() => [200, off]);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "off");
+  stubFetch(() => [200, { ...BUNDLE, config: { ...BUNDLE.config, enforcement_mode: "developers_choice" } }]);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "monitor");
+  assert.equal(features().tokenSavings, true);
+  m.setMode("off");
+  setFeature("tokenSavings", false);
+  await m.syncNow(true);
+  assert.equal(m.getMode(), "off");
+  assert.equal(features().tokenSavings, false);
 });
 
 test("a group with a blank title still syncs", async () => {
@@ -324,7 +338,7 @@ test("dashboard: rule changes are blocked while managed, testing a call still wo
   try {
     const blocked = await api("POST", "/api/rules", { effect: "allow", rule: "Bash(ls)" });
     assert.equal(blocked.status, 403);
-    assert.deepEqual(await blocked.json(), { error: "Rules are managed by your company." });
+    assert.deepEqual(await blocked.json(), { error: "Rules are managed by your organization." });
     assert.equal((await api("POST", "/api/rules/test", { call: "Bash(git status)" })).status, 200);
     assert.equal((await api("PUT", "/api/features", { feature: "traces", on: true })).status, 403);
     assert.equal((await api("PUT", "/api/features", { feature: "tokenSavings", on: false })).status, 200);
@@ -358,7 +372,7 @@ test("company enforcement mode: enforce/monitor override the local mode, develop
     assert.equal(m.getMode(), "monitor");
     const blocked = await setMode("enforce");
     assert.equal(blocked.status, 403);
-    assert.deepEqual(await blocked.json(), { error: "Mode is managed by your company." });
+    assert.deepEqual(await blocked.json(), { error: "Mode is managed by your organization." });
     // The lock never overwrites the developer's own mode.
     assert.equal(m.getSetting("mode"), "off");
 

@@ -1,6 +1,6 @@
 // Allow dialog: add an allow rule for a denied call, straight from its details.
-// A company admin adds it to the organisation instead, into one of the company's rule groups.
-import { $, $$, api, esc, guard, toast } from "./core.js";
+// An organization admin adds it to the organization instead, into one of the organization's rule groups.
+import { $, $$, api, esc, guard, loadStackOptions, parseStacks, toast } from "./core.js";
 import { foundLine, orgAdmin } from "./format.js";
 
 const dialog = $("#allow-dialog");
@@ -39,7 +39,7 @@ function render(call, o, groups) {
       <div class="allow-meta">Deny rules always win over allow rules, so adding an allow rule would not change this. Switch the deny rule off to let calls like this through.</div>
       <div class="allow-row">${
         orgAdmin()
-          ? `<button class="btn sm ghost-danger" type="button" data-act="remove-deny" data-rule="${esc(r.rule)}">Remove deny rule from organisation</button>`
+          ? `<button class="btn sm ghost-danger" type="button" data-act="remove-deny" data-rule="${esc(r.rule)}">Remove deny rule from organization</button>`
           : `<button class="btn sm ghost-danger" type="button" data-act="disable" data-rule="${r.id}">Switch off rule #${r.id}</button>`
       }
         <a href="#rules">Open the rules</a></div>`;
@@ -49,10 +49,10 @@ function render(call, o, groups) {
       <div class="allow-meta">An allow rule cannot cover it. If the script is trusted, switch off Script inspection in the Settings.</div>`;
   }
   const rules = (list) => list.map((x) => `<code>${esc(x)}</code>`).join("<br>");
-  // Org admin: every choice adds to the organisation; with no company group there is nowhere to add.
+  // Org admin: every choice adds to the organization; with no organization group there is nowhere to add.
   const org = orgAdmin();
   const off = org && !companyGroups(groups).length ? " disabled" : "";
-  const add = (label) => (org ? "Add to organisation" : label);
+  const add = (label) => (org ? "Add to organization" : label);
   return `${head}
     ${o.uncovered.length > 1 ? `<div class="allow-meta">Not covered: ${o.uncovered.map((u) => `<code class="chip">${esc(u)}</code>`).join(" ")}</div>` : ""}
     <div class="choices">
@@ -63,6 +63,10 @@ function render(call, o, groups) {
     </div>
     <div class="allow-row">${groupSelect(groups)}<span class="grow"></span>
       <button class="btn sm" type="button" data-act="custom-toggle">Custom rule…</button></div>
+    <div class="allow-row">
+      <input type="text" data-note placeholder="Comment (optional)" aria-label="Comment" />
+      <input type="text" data-stacks list="stack-options" placeholder="Tech stacks, e.g. npm, python (optional)" aria-label="Tech stacks" />
+    </div>
     ${org && !companyGroups(groups).length ? '<div class="allow-meta">Create a rule group in the portal first.</div>' : ""}
     <div class="allow-custom" hidden>
       <textarea class="mono" aria-label="Allow rules, one per line">${esc(o.broad.join("\n"))}</textarea>
@@ -74,8 +78,9 @@ function render(call, o, groups) {
 export async function openAllowDialog(call, { onChange = () => {}, onLeave = () => {} } = {}) {
   const [options, groups] = await Promise.all([api("GET", `/api/calls/${call.id}/allow`), api("GET", "/api/rule-groups")]);
   current = { call, groups, onChange, onLeave };
+  loadStackOptions();
   $("#allow-title").textContent =
-    orgAdmin() && options.state === "unlisted" ? "Add allow rule to organisation" : "Allow this call";
+    orgAdmin() && options.state === "unlisted" ? "Add allow rule to organization" : "Allow this call";
   $("#allow-body").innerHTML = render(call, options, groups);
   dialog.showModal();
 }
@@ -101,11 +106,15 @@ $("#allow-body").addEventListener(
       await api("PATCH", `/api/rules/${btn.dataset.rule}`, { enabled: false });
       toast(`Rule #${btn.dataset.rule} switched off`);
     } else if (act === "remove-deny") {
-      if (!confirm("Removes this for all organisation members.")) return;
+      if (!confirm("Removes this for all organization members.")) return;
       const r = await api("POST", `/api/calls/${current.call.id}/remove-deny`, { rule: btn.dataset.rule });
-      toast(`Deny rule removed from organisation${r.synced === false ? ". Applies on next sync." : ""}`);
+      toast(`Deny rule removed from organization${r.synced === false ? ". Applies on next sync." : ""}`);
     } else {
-      const body = { mode: act };
+      const body = {
+        mode: act,
+        note: $("#allow-body [data-note]").value,
+        techStacks: parseStacks($("#allow-body [data-stacks]").value),
+      };
       if (act === "custom") body.rule = $("#allow-body textarea").value;
       const group = $("#allow-body [data-group]").value;
       if (group) body.groupId = Number(group);
@@ -116,7 +125,7 @@ $("#allow-body").addEventListener(
       btn.setAttribute("aria-busy", "true");
       try {
         const r = await api("POST", `/api/calls/${current.call.id}/allow`, body);
-        const where = orgAdmin() ? "Added to organisation" : "Allowed";
+        const where = orgAdmin() ? "Added to organization" : "Allowed";
         toast(`${where}: ${r.rules.join(", ")}${r.synced === false ? ". Applies on next sync." : ""}`);
       } finally {
         adds.forEach((b) => (b.disabled = false));
