@@ -40,17 +40,30 @@ const allowButton = () => {
   return `<div><button class="btn sm primary" type="button" data-allow>Add rule to organization…</button></div>`;
 };
 
+/** What a deny rule matched outside the command, in short (plain text). */
+export const foundShort = (f) =>
+  f.kind === "script" ? `in ${f.file}: ${f.value}` : f.kind === "wildcard" ? `expands to ${f.value}` : `reads ${f.value}`;
+
+/** What a deny rule matched outside the command, in full (HTML). */
+export function foundLine(f) {
+  if (f.kind === "script") return `Found in script <code>${esc(f.file)}</code>: <code>${esc(f.value)}</code>`;
+  if (f.kind === "wildcard") return `The wildcard expands to <code>${esc(f.value)}</code>`;
+  return `The search would read <code>${esc(f.value)}</code>`;
+}
+
 /** Plain-text reason, used as a tooltip. */
 export function reasonTitle(c) {
   const r = c.reason;
   if (!r) return "";
+  if (r.kind === "uninspectable") return `The script could not be inspected: ${r.detail}`;
   if (r.kind === "rule") {
     const what = r.deleted ? `rule #${r.ruleId} (deleted since)` : `${r.effect} rule #${r.ruleId}: ${r.rule}`;
     return (
       (r.group ? `${r.group}\n` : "") +
       (r.effect === "allow" ? "Allowed by " : "Denied by ") +
       what +
-      (r.note ? ` (${r.note})` : "")
+      (r.note ? ` (${r.note})` : "") +
+      (r.found ? `\n${foundShort(r.found)}` : "")
     );
   }
   return "No allow rule covers this call";
@@ -60,8 +73,10 @@ export function reasonTitle(c) {
 export function reasonShort(c) {
   const r = c.reason;
   if (!r || !isBlocked(c)) return "";
+  if (r.kind === "uninspectable") return '<div class="reason">could not inspect</div>';
   if (r.kind === "rule") {
-    return `<div class="reason mono">${r.deleted ? `rule #${r.ruleId} (deleted)` : esc(r.rule)}</div>`;
+    const found = r.found ? `<div class="reason">${esc(foundShort(r.found))}</div>` : "";
+    return `<div class="reason mono">${r.deleted ? `rule #${r.ruleId} (deleted)` : esc(r.rule)}</div>${found}`;
   }
   return '<div class="reason">no allow rule</div>';
 }
@@ -73,9 +88,15 @@ export function reasonLong(c) {
   if (r.kind === "rule" && r.effect === "allow") {
     return `<div class="muted note-line">Allowed by rule #${r.ruleId} <code>${esc(r.rule)}</code>${r.group ? ` · ${esc(r.group)}` : ""}</div>`;
   }
+  if (r.kind === "uninspectable") {
+    return `<div class="reason-box unlisted"><div><b>Denied: the script could not be inspected (${esc(r.detail)})</b></div>
+      <div class="muted">Switch off Script inspection in the Settings if the script is trusted.</div>
+      ${allowButton()}</div>`;
+  }
   if (r.kind === "rule") {
     return `<div class="reason-box deny"><div><b>${c.decision === "would_deny" ? "Denied" : "Denied"}${r.group ? `: ${esc(r.group)}` : ` by deny rule #${r.ruleId}`}</b></div>
       ${r.deleted ? '<div class="muted">This rule has been deleted since.</div>' : `<div>Deny rule #${r.ruleId} <code>${esc(r.rule)}</code>${r.note ? ` · ${esc(r.note)}` : ""}</div>`}
+      ${r.found ? `<div>${foundLine(r.found)}</div>` : ""}
       ${allowButton()}</div>`;
   }
   return `<div class="reason-box unlisted"><div><b>${c.decision === "would_deny" ? "Denied" : "Denied"}: no allow rule covers this call</b></div>

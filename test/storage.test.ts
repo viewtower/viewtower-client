@@ -96,6 +96,14 @@ test("rules: duplicates are rejected, approving re-enables an existing rule", ()
   rules.setRuleEnabled(id, false);
   assert.equal(rules.upsertEnabledRule(rule), id);
   assert.equal(rules.getRule(id)?.enabled, 1);
+
+  // Given stacks and note replace the old ones; without stacks the rule becomes general, the note stays.
+  rules.upsertEnabledRule({ ...rule, note: "x", techStacks: ["npm"] });
+  assert.equal(rules.getRule(id)?.note, "x");
+  assert.equal(rules.getRule(id)?.tech_stacks, '["npm"]');
+  rules.upsertEnabledRule(rule);
+  assert.equal(rules.getRule(id)?.note, "x");
+  assert.equal(rules.getRule(id)?.tech_stacks, '["general"]');
 });
 
 test("rule groups: a switched-off group switches its rules off, deleting it deletes them", () => {
@@ -282,4 +290,9 @@ test("tool calls: start and completion end up in one row; unknown completions ar
 
   calls.completeCall({ ...base, toolUseId: "c2", toolResult: { stdout: "b" } });
   assert.equal(calls.listRecentCalls(5).find((r) => r.tool_use_id === "c2")?.decision, "observed");
+});
+
+test("tool calls keep why a call was denied: inspection error and the found script, wildcard or search", () => {
+  const columns = (db.getDb().prepare("PRAGMA table_info(tool_calls)").all() as Array<{ name: string }>).map((c) => c.name);
+  assert.ok(["inspect_error", "found_kind", "found_file", "found_value"].every((c) => columns.includes(c)));
 });

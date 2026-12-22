@@ -31,6 +31,21 @@ export async function api(method, path, body) {
   return data;
 }
 
+/** Suggests the known tech stacks in the inputs; a failure only leaves them free text. */
+export async function loadStackOptions() {
+  try {
+    const { stacks } = await api("GET", "/api/stacks");
+    $("#stack-options").innerHTML = stacks.map((s) => `<option value="${esc(s.name)}">`).join("");
+  } catch {}
+}
+
+/** The comma-separated tech stacks typed in an input. */
+export const parseStacks = (text) =>
+  text
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 export let toastTimer;
 export function toast(msg, isError) {
   const el = $("#toast");

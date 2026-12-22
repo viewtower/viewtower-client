@@ -27,6 +27,10 @@ export interface ToolCallRow {
   result_tokens: number | null;
   result_tokens_after: number | null;
   reduction: string | null;
+  inspect_error: string | null;
+  found_kind: string | null;
+  found_file: string | null;
+  found_value: string | null;
 }
 
 interface CallIdentity {
@@ -45,6 +49,8 @@ export interface CallStart extends CallIdentity {
   decision: "allowed" | "denied" | "would_deny";
   ruleId?: number | null;
   inputTokens?: number | null;
+  inspectError?: string | null;
+  found?: { kind: "script" | "wildcard" | "search"; file?: string; value: string } | null;
 }
 
 export interface CallEnd extends CallIdentity {
@@ -66,8 +72,9 @@ const SYNCED_IF_LOGGED_OUT = `NOT EXISTS (SELECT 1 FROM settings WHERE key = 'au
 export function insertCall(c: CallStart): void {
   sql(
     `INSERT INTO tool_calls (tool_use_id, session_id, agent_id, prompt_id, transcript_path, project, tool_name, tool_input,
-                             decision, rule_id, input_tokens, started_at, integration, synced)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNCED_IF_LOGGED_OUT})`
+                             decision, rule_id, input_tokens, started_at, integration, synced,
+                             inspect_error, found_kind, found_file, found_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNCED_IF_LOGGED_OUT}, ?, ?, ?, ?)`
   ).run(
     c.toolUseId,
     c.sessionId,
@@ -81,7 +88,11 @@ export function insertCall(c: CallStart): void {
     c.ruleId ?? null,
     c.inputTokens ?? null,
     new Date().toISOString(),
-    c.integration ?? "claude"
+    c.integration ?? "claude",
+    c.inspectError ?? null,
+    c.found?.kind ?? null,
+    c.found?.file ?? null,
+    c.found?.value ?? null
   );
 }
 

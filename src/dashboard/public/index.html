@@ -305,6 +305,15 @@
               </label>
               <label class="setting">
                 <span class="setting-text"
+                  ><b>Script inspection</b
+                  ><span
+                    >Check the content of scripts the agent runs (and their local imports) against the deny rules.</span
+                  ></span
+                >
+                <span class="switch"><input type="checkbox" data-feature="scriptInspection" /><span></span></span>
+              </label>
+              <label class="setting">
+                <span class="setting-text"
                   ><b>Trace files</b><span>Record the code agents write in each project's .viewtower/traces.</span></span
                 >
                 <span class="switch"><input type="checkbox" data-feature="traces" /><span></span></span>
@@ -527,6 +536,7 @@
       <div class="modal-body" id="allow-body"></div>
     </dialog>
 
+    <datalist id="stack-options"></datalist>
     <div id="toast"></div>
 
     <script type="module" src="/js/main.js"></script>

@@ -221,7 +221,12 @@ $("#stacks").addEventListener(
     }
   })
 );
-const FEATURE_NAMES = { tokenSavings: "Token savings", traces: "Trace files", pipelines: "Git pipeline report" };
+const FEATURE_NAMES = {
+  tokenSavings: "Token savings",
+  traces: "Trace files",
+  pipelines: "Git pipeline report",
+  scriptInspection: "Script inspection",
+};
 $$("#page-settings [data-feature]").forEach((input) =>
   input.addEventListener(
     "change",

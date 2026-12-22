@@ -1,6 +1,6 @@
 // Rules page: rule groups (one policy each, with its rules), test box, import/export/defaults.
-import { $, $$, api, esc, guard, state, toast, token } from "./core.js";
-import { fmtTime, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
+import { $, $$, api, esc, guard, loadStackOptions, parseStacks, state, toast, token } from "./core.js";
+import { fmtTime, foundLine, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
 
 // An admin's delete goes to the organization, so the confirm says so.
 const orgNote = () => (orgAdmin() ? "\nRemoves this for all organization members." : "");
@@ -21,6 +21,7 @@ export async function loadRules() {
   state.groups = groups;
   state.defaults = defaults;
   state.company = company;
+  loadStackOptions();
   renderRules();
   renderDefaultsBanner();
 }
@@ -176,6 +177,7 @@ function groupBody(g, allGroups, editing) {
       <select name="effect" aria-label="Effect"${lock}><option value="deny" ${defaultEffect === "deny" ? "selected" : ""}>deny</option><option value="allow" ${defaultEffect === "allow" ? "selected" : ""}>allow</option></select>
       <input type="text" name="rule" class="mono" placeholder="${defaultEffect === "deny" ? "Shell(docker system prune*)" : "Shell(docker compose *)"}" aria-label="Rule" required${lock} />
       <input type="text" name="note" placeholder="Note (optional)" aria-label="Note"${lock} />
+      <input type="text" name="stacks" list="stack-options" placeholder="Tech stacks (optional)" aria-label="Tech stacks"${lock} />
       <button class="btn primary" type="submit"${lock}>Add rule</button>
     </form>
     <div class="rg-actions">
@@ -268,6 +270,7 @@ $("#rule-groups").addEventListener(
           effect: data.get("effect"),
           rule: data.get("rule"),
           note: data.get("note"),
+          techStacks: parseStacks(data.get("stacks") || ""),
           groupId: g.id,
           groupKey: g.key,
         });
@@ -347,8 +350,11 @@ export async function runTest() {
         ? '<span class="ok">Allowed</span>'
         : v.reason === "rule"
           ? `<span class="bad">Not allowed</span>${v.rule.group ? `: <b>${esc(v.rule.group)}</b>` : ""} <span class="muted">(deny #${v.rule.id} <code>${esc(v.rule.rule)}</code>${v.rule.note ? ` · ${esc(v.rule.note)}` : ""})</span>`
-          : '<span class="bad">Denied</span> <span class="muted">no rule allows it</span>';
-    out.innerHTML = parts + `<div class="mt4">${verdict}</div>`;
+          : v.reason === "uninspectable"
+            ? `<span class="bad">Denied</span> <span class="muted">could not be inspected (${esc(v.detail)})</span>`
+            : '<span class="bad">Denied</span> <span class="muted">no rule allows it</span>';
+    const found = v.found ? `<div class="mt4 muted">${foundLine(v.found)}</div>` : "";
+    out.innerHTML = parts + `<div class="mt4">${verdict}</div>${found}`;
   } catch (e) {
     out.innerHTML = `<span class="bad">${esc(e.message)}</span>`;
   }

@@ -169,3 +169,45 @@ test("calls before the login are never sent", async () => {
   assert.equal(await m.uploadActivity(), 0);
   assert.equal(bodies.length, 0);
 });
+
+test("denial details upload without the matched text; long values are cut to the server limits", async () => {
+  config(false, true);
+  m.insertCall({
+    ...identity("d-script"),
+    decision: "denied",
+    found: { kind: "script", file: "scripts/analyze.py", value: "SECRET-LITERAL" },
+  });
+  m.insertCall({ ...identity("d-big"), decision: "denied", inspectError: "x".repeat(300) });
+  m.insertCall({
+    ...identity("d-search"),
+    decision: "denied",
+    found: { kind: "search", file: "f".repeat(1100), value: "y" },
+  });
+
+  assert.equal(await m.uploadActivity(), 3);
+  const [script, big, search] = bodies[0].events;
+  assert.deepEqual(
+    [script.tool_use_id, script.inspect_error, script.found_kind, script.found_file],
+    ["d-script", null, "script", "scripts/analyze.py"]
+  );
+  assert.ok(!("found_value" in script));
+  assert.ok(!JSON.stringify(bodies).includes("SECRET-LITERAL"));
+  assert.equal((big.inspect_error as string).length, 256);
+  assert.equal(big.found_kind, null);
+  assert.equal((search.found_file as string).length, 1024);
+});
+
+test("a cut through an emoji keeps whole characters, counted like the server (code points)", async () => {
+  config(false, true);
+  m.insertCall({
+    ...identity("d-emoji"),
+    decision: "denied",
+    inspectError: "e".repeat(255) + "😀😀",
+    found: { kind: "script", file: "a".repeat(1023) + "😀😀", value: "x" },
+  });
+
+  assert.equal(await m.uploadActivity(), 1);
+  const [e] = bodies[0].events;
+  assert.equal(e.inspect_error, "e".repeat(255) + "😀");
+  assert.equal(e.found_file, "a".repeat(1023) + "😀");
+});
