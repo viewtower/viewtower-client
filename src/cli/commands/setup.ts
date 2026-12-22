@@ -77,10 +77,14 @@ function localBuild(): string {
   return entry;
 }
 
-/** The last synced skills and connectors as files for the agents now installed; logged out: none. */
+/**
+ * The last synced skills, connectors and provider as files for the agents now installed; logged out: none.
+ * Agents whose hooks were just removed get none of them, so their provider values are restored.
+ */
 function writeStoredOrgContent(): void {
   const stored = (key: string) => (managed() ? JSON.parse(getSetting(key) ?? "[]") : []);
-  writeOrgContent(stored("company:skills"), stored("company:mcp_servers"));
+  const provider = managed() ? JSON.parse(getSetting("company:provider") ?? "null") : null;
+  writeOrgContent(stored("company:skills"), stored("company:mcp_servers"), provider);
 }
 
 export async function runUninstall(args: string[]): Promise<void> {

@@ -30,6 +30,7 @@
   },
   "files": [
     "dist",
+    "assets/codex-model-template.json",
     "rules",
     "pipeline",
     "README.md",

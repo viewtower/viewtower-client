@@ -428,6 +428,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
 
     if (method === "GET" && path === "/api/company") {
       const config = getSetting("company:config");
+      const { api_key: _key, ...provider } = JSON.parse(getSetting("company:provider") ?? "null") ?? {};
       return sendJson(res, 200, {
         managed: managed(),
         rulesManaged: rulesManaged(),
@@ -437,6 +438,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
         config: config ? JSON.parse(config) : null,
         skills: JSON.parse(getSetting("company:skills") ?? "[]"),
         mcpServers: JSON.parse(getSetting("company:mcp_servers") ?? "[]"),
+        provider: provider.base_url ? provider : null,
       });
     }
 

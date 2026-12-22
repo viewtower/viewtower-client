@@ -170,8 +170,24 @@ document.addEventListener("keydown", (e) => {
     $("#env").focus();
   }
 });
+function renderProvider(p) {
+  $("#provider-card").hidden = !p;
+  if (!p) return;
+  const models = p.models
+    .map(
+      (m) =>
+        `<div>${esc(m.label)} <span class="mono muted">${esc(m.model)}</span>${m.model === p.default_model ? ' <span class="pill">default</span>' : ""}</div>`
+    )
+    .join("");
+  $("#provider-info").innerHTML =
+    `<dt>Base URL</dt><dd class="mono">${esc(p.base_url)}</dd>` +
+    `<dt>Models</dt><dd class="provider-models">${models}</dd>` +
+    `<dt>API key</dt><dd>${p.key_source === "own" ? "Your own key" : "Your organization's shared key"}</dd>`;
+}
+
 /** Signed in: the environment button and menu show the organization login instead of "Local environment". Read-only. */
 function renderEnv(c) {
+  renderProvider(c?.provider);
   if (!c?.managed) return;
   const synced = c.lastSync ? `synced ${fmtTime(c.lastSync)}` : "not synced yet";
   // Long emails are cut with an ellipsis: the whole button and menu head show the full one on hover.

@@ -394,6 +394,16 @@ npx viewtower logout
 
 Your last synced rules stay as local rules, and you can edit them again.
 
+### Organization AI provider
+
+An organization can point Claude Code, Codex and opencode at one third-party AI provider (e.g. OpenRouter). The admin sets base URL, models and API keys in the portal; the client writes them into the settings of every agent that has viewtower hooks installed:
+
+- **Claude Code:** `~/.claude/settings.json` (`env.ANTHROPIC_*`, `model`, `modelPicker`)
+- **Codex:** a marked block in `config.toml` plus a model catalog in the gateway folder; `codex remote-control stop` runs when the catalog changes
+- **opencode:** `provider.viewtower` and `model` in `opencode.json` (not touched when the file has comments)
+
+Your own values are saved first and restored when the provider is removed, on logout and on uninstall. The dashboard shows the provider read-only, never the key.
+
 ### Command line
 
 Use `npx viewtower`, or `viewtower` if you installed it globally (`npm i -g viewtower`).

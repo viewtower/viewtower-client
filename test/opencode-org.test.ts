@@ -47,12 +47,12 @@ test("with only opencode hooks: skills go to ~/.agents/skills, connectors to ope
   const skillsDir = join(homedir(), ".agents", "skills");
   mkdirSync(skillsDir, { recursive: true });
   opencode.installHooks({ installed: true });
-  writeOrgContent([skill], [server]);
+  writeOrgContent([skill], [server], null);
   assert.deepEqual(readdirSync(skillsDir), ["viewtower-deploy-check"]);
   assert.deepEqual(Object.keys(read(opencodeConfigPath()).mcp.servers), ["viewtower-linear"]);
 
   opencode.uninstallHooks();
-  writeOrgContent([skill], [server]);
+  writeOrgContent([skill], [server], null);
   assert.deepEqual(readdirSync(skillsDir), []);
   assert.deepEqual(read(opencodeConfigPath()), {});
 });

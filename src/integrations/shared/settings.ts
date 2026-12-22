@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { packageFile } from "../../helpers/paths";
+import { hasPrior } from "./provider-prior";
 
 // Shared JSON hook installer. Integrations supply their path and matcher syntax.
 
@@ -109,14 +110,22 @@ function removeOurHooks(settings: Settings): number {
   return removed;
 }
 
-export function writeSettings(path: string, settings: Settings): string | null {
+/** True while the file holds the company's provider key: a backup would keep it after logout. */
+const holdsCompanyKey = (path: string) =>
+  hasPrior("claude") && existsSync(path) && readFileSync(path, "utf8").includes('"ANTHROPIC_AUTH_TOKEN"');
+
+export function writeSettings(
+  path: string,
+  settings: Settings,
+  { backup: keep = !holdsCompanyKey(path), mode }: { backup?: boolean; mode?: number } = {}
+): string | null {
   mkdirSync(dirname(path), { recursive: true });
   let backup: string | null = null;
-  if (existsSync(path)) {
+  if (keep && existsSync(path)) {
     backup = `${path}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
     copyFileSync(path, backup);
   }
-  writeFileSync(path, JSON.stringify(settings, null, 2) + "\n");
+  writeFileSync(path, JSON.stringify(settings, null, 2) + "\n", { mode });
   return backup;
 }
 

@@ -7,7 +7,7 @@ import { GATEWAY_DIR } from "../../storage/database";
 // A fixed copy of the package, so the hooks start with plain node instead of npx
 // (npx is slow per call and may clean its cache folder at any time).
 
-const PARTS = ["dist", "rules", "pipeline", "package.json"];
+const PARTS = ["dist", "rules", "pipeline", "assets", "package.json"];
 
 export const runtimeDir = () => join(GATEWAY_DIR, "runtime");
 

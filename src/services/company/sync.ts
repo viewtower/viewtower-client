@@ -44,6 +44,18 @@ export interface OrgMcpServer {
   url: string;
 }
 
+export interface OrgProviderModel {
+  model: string;
+  label: string;
+}
+export interface OrgProvider {
+  base_url: string;
+  models: OrgProviderModel[];
+  default_model: string;
+  api_key: string;
+  key_source: "own" | "global";
+}
+
 export interface SyncBundle {
   version: number;
   // Missing on older servers: not an admin.
@@ -68,11 +80,17 @@ export interface SyncBundle {
   // Missing on older servers, empty when the company turned the type off.
   skills?: OrgSkill[];
   mcp_servers?: OrgMcpServer[];
+  // Missing on older servers; null when the company has none (or no key for this developer).
+  provider?: OrgProvider | null;
 }
 
 // Names become folder and config keys on disk, URLs go into agent configs: the server is not trusted with either.
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const REMOTE_URL = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$))/i;
+const MODEL_ID = /^[^\s\x00-\x1f\x7f]+$/;
+const remoteUrl = (url: unknown): url is string =>
+  typeof url === "string" && REMOTE_URL.test(url) && !/^[a-z]+:\/\/[^/]*@/i.test(url);
+const providerUrl = (url: unknown): url is string => remoteUrl(url) && URL.canParse(url) && !/[\s?#]/.test(url);
 const validName = (name: unknown) => typeof name === "string" && name.length <= 54 && NAME.test(name);
 
 /** The bundle's skills and MCP servers the client can write safely; others are skipped (and logged), not fatal. */
@@ -88,10 +106,43 @@ export function orgContent(bundle: Pick<SyncBundle, "skills" | "mcp_servers">) {
     skills: (bundle.skills ?? []).filter(
       keep("skill", (s) => typeof s.description === "string" && s.description.trim() !== "" && typeof s.content === "string")
     ),
-    mcpServers: (bundle.mcp_servers ?? []).filter(
-      keep("MCP server", (s) => typeof s.url === "string" && REMOTE_URL.test(s.url) && !/^[a-z]+:\/\/[^/]*@/i.test(s.url))
-    ),
+    mcpServers: (bundle.mcp_servers ?? []).filter(keep("MCP server", (s) => remoteUrl(s.url))),
   };
+}
+
+/** The bundle's provider if every field is safe to write into agent configs; otherwise null (and logged, never the key). */
+export function orgProvider(bundle: Pick<SyncBundle, "provider">): OrgProvider | null {
+  const p = bundle.provider;
+  if (!p) return null;
+  const models = Array.isArray(p.models) ? p.models : [];
+  const ok =
+    providerUrl(p.base_url) &&
+    models.length >= 1 &&
+    models.length <= 20 &&
+    models.every(
+      (m) =>
+        typeof m?.model === "string" &&
+        m.model.length <= 200 &&
+        MODEL_ID.test(m.model) &&
+        typeof m.label === "string" &&
+        m.label.trim() !== "" &&
+        [...m.label].length <= 100 // code points, as the server counts
+    ) &&
+    new Set(models.map((m) => m.model)).size === models.length &&
+    models.some((m) => m.model === p.default_model) &&
+    typeof p.api_key === "string" &&
+    /^\S+$/.test(p.api_key) &&
+    (p.key_source === "own" || p.key_source === "global");
+  if (ok)
+    return {
+      base_url: p.base_url,
+      models: models.map((m) => ({ model: m.model, label: m.label })),
+      default_model: p.default_model,
+      api_key: p.api_key,
+      key_source: p.key_source,
+    };
+  logError("sync", "Skipped the AI provider: invalid fields");
+  return null;
 }
 
 /** An approval mode this client doesn't know asks every time: it must not turn into a silent allow. */
@@ -150,9 +201,11 @@ export async function syncNow(hooksInstalled: boolean): Promise<{ version: numbe
   }
   const cfg = bundle.config;
   const { skills, mcpServers } = orgContent(bundle);
+  const provider = orgProvider(bundle);
   const synced = transaction(() => {
     setSetting("company:skills", JSON.stringify(skills));
     setSetting("company:mcp_servers", JSON.stringify(mcpServers));
+    setSetting("company:provider", JSON.stringify(provider));
     const result = importRules(toRuleFile(bundle), "replace", "company");
     setFeature("traces", cfg.enable_traces);
     setFeature("pipelines", cfg.enable_github_pipeline);
@@ -180,7 +233,7 @@ export async function syncNow(hooksInstalled: boolean): Promise<{ version: numbe
     return { version: bundle.version, rules: result.added, unchanged: false };
   });
   // Claude fetches its plugin through `viewtower claude-plugin`; Codex and opencode read plain files.
-  writeOrgContent(skills, mcpServers);
+  writeOrgContent(skills, mcpServers, provider);
   return synced;
 }
 
