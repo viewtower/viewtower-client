@@ -1,3 +1,4 @@
+import type { ApprovalMode } from "../../entities/tool-call";
 import { sql } from "../database";
 
 // Table tool_rules: allow and deny rules, each in a rule group (rule_groups). (effect, rule) is unique.
@@ -15,6 +16,8 @@ export interface RuleRow {
   group_id: number | null;
   /** JSON list of tech stacks the rule is for; null means all. */
   tech_stacks: string | null;
+  /** Always "global" on deny rules. */
+  approval: ApprovalMode;
   /** Joined from rule_groups. */
   group_title: string | null;
   group_enabled: number | null;
@@ -29,6 +32,7 @@ export interface NewRule {
   createdBy: string;
   groupId: number;
   techStacks?: string[] | null;
+  approval?: ApprovalMode;
 }
 
 const SELECT = `SELECT r.*, g.title AS group_title, g.enabled AS group_enabled
@@ -43,6 +47,10 @@ export function listRules(options: { enabledOnly?: boolean } = {}): RuleRow[] {
 
 export function getRule(id: number): RuleRow | undefined {
   return sql(`${SELECT} WHERE r.id = ?`).get(id) as unknown as RuleRow | undefined;
+}
+
+export function findRule(effect: RuleRow["effect"], rule: string): RuleRow | undefined {
+  return sql(`${SELECT} WHERE r.effect = ? AND r.rule = ?`).get(effect, rule) as unknown as RuleRow | undefined;
 }
 
 export function countEnabledRules(): number {
@@ -60,8 +68,8 @@ export function countRules(): number {
 /** Inserts a rule. Returns its id, or null when the same effect + rule already exists. */
 export function insertRule(r: NewRule): number | null {
   const row = sql(
-    `INSERT INTO tool_rules (effect, rule, note, enabled, source, created_at, created_by, group_id, tech_stacks)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (effect, rule) DO NOTHING RETURNING id`
+    `INSERT INTO tool_rules (effect, rule, note, enabled, source, created_at, created_by, group_id, tech_stacks, approval)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (effect, rule) DO NOTHING RETURNING id`
   ).get(
     r.effect,
     r.rule,
@@ -71,7 +79,8 @@ export function insertRule(r: NewRule): number | null {
     new Date().toISOString(),
     r.createdBy,
     r.groupId,
-    r.techStacks?.length ? JSON.stringify(r.techStacks) : null
+    r.techStacks?.length ? JSON.stringify(r.techStacks) : null,
+    r.approval ?? "global"
   ) as { id: number } | undefined;
   return row?.id ?? null;
 }
@@ -103,6 +112,10 @@ export function upsertEnabledRule(r: NewRule): number {
 
 export function setRuleEnabled(id: number, enabled: boolean): boolean {
   return sql(`UPDATE tool_rules SET enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id).changes > 0;
+}
+
+export function setRuleApproval(id: number, approval: ApprovalMode): boolean {
+  return sql(`UPDATE tool_rules SET approval = ? WHERE id = ?`).run(approval, id).changes > 0;
 }
 
 /** Fill a missing default comment without changing user notes, enabled state or group. */

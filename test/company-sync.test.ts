@@ -114,7 +114,43 @@ test("a client without the current bundle format sends no version", async () => 
   const calls = stubFetch(() => [200, BUNDLE]);
   await m.syncNow(true);
   assert.deepEqual(calls[0].body, { hooks_installed: true });
-  assert.equal(m.getSetting("company:format"), "4");
+  assert.equal(m.getSetting("company:format"), "5");
+});
+
+test("approval modes sync onto allow rules, and saved approvals survive the replace", async () => {
+  const { listApprovals, saveApproval } = await import("../src/storage/tables/rule-approvals");
+  saveApproval("Bash(once)", "ask_developer_once");
+  const rule = (command: string, approval_mode?: string, allowed = true) => ({
+    skill: "Bash",
+    command,
+    comment: null,
+    allowed,
+    approval_mode,
+  });
+  const rules = [
+    rule("always", "ask_developer"),
+    rule("once", "ask_developer_once"),
+    rule("plain", "global"),
+    rule("older server"),
+    rule("newer server", "ask_somebody_else"),
+    rule("denied", "global", false),
+  ];
+  stubFetch(() => [200, { ...BUNDLE, rule_groups: [{ ...BUNDLE.rule_groups[0], rules }] }]);
+  await m.syncNow(true);
+  assert.deepEqual(Object.fromEntries(m.listRules().map((r) => [r.rule, r.approval])), {
+    "Bash(always)": "ask_developer",
+    "Bash(once)": "ask_developer_once",
+    "Bash(plain)": "global",
+    "Bash(older server)": "global",
+    "Bash(newer server)": "ask_developer", // unknown: the strictest one, never a silent allow
+    "Bash(denied)": "global",
+  });
+  assert.deepEqual(
+    listApprovals().map((a) => a.rule),
+    ["Bash(once)"]
+  );
+  stubFetch(() => [200, BUNDLE]);
+  await m.syncNow(true);
 });
 
 test("claude-plugin (run by Claude at session start) syncs and prints the org plugin folder; logged out it is empty", async () => {

@@ -1,6 +1,6 @@
 // Activity page: prompt groups, calls, filters, project filter, call details.
 import { $, $$, MAX_CALLS, api, esc, guard, state, toast } from "./core.js";
-import { baseName, callRow, decisionBadge, fmtTime, fmtTok, isBlocked, pct, reasonLong, strategyTitle } from "./format.js";
+import { baseName, callBadge, callRow, fmtTime, fmtTok, isBlocked, pct, reasonLong, strategyTitle } from "./format.js";
 import { openAllowDialog } from "./allow.js";
 import { renderMarkdown } from "./markdown.js";
 
@@ -293,7 +293,7 @@ export async function openCall(id) {
   $("#detail-body").innerHTML = `
     <dl>
       ${c.description ? `<dt>Description</dt><dd>${esc(c.description)}</dd>` : ""}
-      <dt>Decision</dt><dd>${decisionBadge(c.decision)}${reasonLong(c)}</dd>
+      <dt>Decision</dt><dd>${callBadge(c)}${reasonLong(c)}</dd>
       <dt>Started</dt><dd>${esc(fmtTime(c.startedAt))}${c.durationMs != null ? ` · took ${(c.durationMs / 1000).toFixed(2)}s` : ""}</dd>
       <dt>Project</dt><dd class="mono">${esc(c.project)}</dd>
       <dt>Integration</dt><dd>${esc(agentLabel(c.integration))}</dd>
@@ -324,8 +324,22 @@ export async function openCall(id) {
   $("#detail").setAttribute("aria-hidden", "false");
 }
 
+const approveCall = guard(async (btn) => {
+  btn.disabled = true;
+  try {
+    const call = await api("POST", `/api/calls/${btn.dataset.approve}/approve`);
+    upsertCalls([call], false);
+    if (btn.closest("#detail-body")) await openCall(call.id);
+    toast("Approved. Ask the agent to retry the call.");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 $("#page-calls").addEventListener("click", (e) => {
   if (e.target.closest("a")) return;
+  const approve = e.target.closest("[data-approve]");
+  if (approve) return void approveCall(approve);
   const tr = e.target.closest("tr[data-id]");
   if (tr) guard(openCall)(tr.dataset.id);
 });
@@ -343,6 +357,8 @@ $("#detail-body").addEventListener("click", (e) => {
     );
     return;
   }
+  const approve = e.target.closest("[data-approve]");
+  if (approve) return void approveCall(approve);
   if (e.target.closest("[data-allow]") && detailCall) {
     const id = detailCall.id;
     guard(openAllowDialog)(detailCall, { onChange: () => guard(openCall)(id), onLeave: closeDetail });

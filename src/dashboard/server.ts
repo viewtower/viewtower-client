@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   countDeniedCalls,
   getCall,
+  markApproved,
   getPromptGroup,
   lastCallId,
   listCallsCompletedSince,
@@ -17,7 +18,9 @@ import {
   type PromptGroupRow,
   type ToolCallRow,
 } from "../storage/tables/tool-calls";
-import { countEnabledRules, getRule } from "../storage/tables/tool-rules";
+import { addPass, deleteApproval, listApprovals, saveApproval } from "../storage/tables/rule-approvals";
+import { countEnabledRules, findRule, getRule } from "../storage/tables/tool-rules";
+import { APPROVAL_MODES, type ApprovalMode } from "../entities/tool-call";
 import { inputDescription, summarizeInput } from "../helpers/summary";
 import { integrationFor } from "../integrations";
 import { getPrompt, lastPromptRowId, promptsSince } from "../storage/tables/prompts";
@@ -34,7 +37,7 @@ import {
   resetToDefaults,
 } from "../services/tool-security/rule-files/rule-sets";
 import type { Verdict } from "../services/tool-security/matching/engine";
-import { parseJsonOrText } from "../helpers/json";
+import { parseJsonList, parseJsonOrText } from "../helpers/json";
 import {
   FEATURES,
   MODES,
@@ -57,12 +60,14 @@ import { maybeSync, maybeUploadActivity } from "../services/company/sync";
 import {
   addOrgRules,
   createOrgGroup,
-  moveOrgRule,
   removeOrgGroup,
   removeOrgRule,
   updateOrgGroup,
+  updateOrgRule,
 } from "../services/company/org-rules";
-import { addSetting, getSetting } from "../storage/tables/settings";
+import { addSetting, deleteSettings, getSetting, setSetting } from "../storage/tables/settings";
+import { logError } from "../helpers/errors";
+import { portInUse } from "./autostart";
 import {
   addGroup,
   addRule,
@@ -73,6 +78,7 @@ import {
   moveRule,
   removeGroup,
   removeRule,
+  setRuleApproval,
   setRuleEnabled,
   updateGroup,
 } from "../services/tool-security/rules";
@@ -98,6 +104,8 @@ export interface Dashboard {
 
 const RESULT_PREVIEW = 2000;
 const MAX_BODY = 64 * 1024;
+/** How long an approved "ask every time" call may be retried. */
+const PASS_MS = 10 * 60_000;
 /** Rule files can hold a few thousand rules. */
 const IMPORT_MAX_BODY = 2 * 1024 * 1024;
 
@@ -114,12 +122,13 @@ class HttpError extends Error {
 function decisionReason(row: ToolCallRow) {
   if (row.inspect_error !== null) return { kind: "uninspectable", detail: row.inspect_error };
   if (row.rule_id !== null) {
-    const rule = getRule(row.rule_id);
+    const effect = row.decision === "denied" || row.decision === "would_deny" ? "deny" : "allow";
+    const rule = row.rule === null ? undefined : findRule(effect, row.rule);
     return {
       kind: "rule",
-      ruleId: row.rule_id,
-      effect: rule?.effect ?? null,
-      rule: rule?.rule ?? null,
+      ruleId: rule?.id ?? row.rule_id,
+      effect,
+      rule: row.rule,
       note: rule?.note ?? null,
       group: rule?.group_title ?? null,
       deleted: !rule,
@@ -152,6 +161,14 @@ function toCall(row: ToolCallRow, full = false) {
     decision: row.decision,
     ruleId: row.rule_id,
     reason: decisionReason(row),
+    approval: row.approval
+      ? {
+          rules: parseJsonList(row.approval_rules),
+          mode: row.approval,
+          approvedAt: row.approved_at,
+          inAgent: !!integrationFor(row.integration).capabilities.askPrompt,
+        }
+      : null,
     startedAt: row.started_at,
     completedAt: row.completed_at,
     promptId: row.prompt_id,
@@ -199,7 +216,8 @@ function toVerdict(v: Verdict) {
   return {
     decision: v.decision,
     reason: v.decision === "deny" ? v.reason : null,
-    rule: v.decision === "deny" && v.reason === "rule" ? ref(v.rule) : null,
+    rule: v.decision === "ask" ? ref(v.rules[0]) : v.decision === "deny" && v.reason === "rule" ? ref(v.rule) : null,
+    approval: v.decision === "ask" ? v.mode : null,
     matched: v.decision === "deny" && v.reason === "rule" ? v.matched : null,
     found: v.decision === "deny" && v.reason === "rule" ? (v.found ?? null) : null,
     detail: v.decision === "deny" && v.reason === "uninspectable" ? v.detail : null,
@@ -283,6 +301,14 @@ function optStacks(v: unknown): string[] | null {
   return names.length ? names : null;
 }
 
+/** Approval mode from a request body; missing means global. Deny rules can't ask. */
+function optApproval(v: unknown, effect: "allow" | "deny"): ApprovalMode {
+  const mode = v === undefined || v === null ? "global" : APPROVAL_MODES.find((m) => m === v);
+  if (!mode) throw new HttpError(400, `approval must be one of ${APPROVAL_MODES.join(", ")}`);
+  if (effect === "deny" && mode !== "global") throw new HttpError(400, "Only allow rules can ask for approval.");
+  return mode;
+}
+
 // ---------- static files ----------
 
 const PUBLIC_DIR = join(__dirname, "public");
@@ -357,7 +383,18 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       // Transient DB errors (locked) are retried on the next tick.
     }
   };
-  const pollTimer = setInterval(poll, options.pollMs ?? 1000);
+  // The dashboard that agents link to may have been killed, or stopped while this one still runs.
+  let closed = false;
+  const claimLink = async () => {
+    const linked = getSetting("dashboard:port");
+    if (linked === String(port) || (linked && (await portInUse(Number(linked))))) return;
+    if (!closed) setSetting("dashboard:port", String(port));
+  };
+
+  const pollTimer = setInterval(() => {
+    poll();
+    claimLink().catch((err) => logError("dashboard", err));
+  }, options.pollMs ?? 1000);
   const heartbeat = setInterval(() => {
     for (const client of clients) client.write(": ping\n\n");
   }, 15000);
@@ -498,6 +535,39 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       return sendJson(res, 200, await removeOrgRule(options.rule.id, { rule: body.rule, effect: "deny" }));
     }
 
+    // Approvals are the developer's own, so these also work while the organization manages the rules.
+    if (method === "POST" && (m = path.match(/^\/api\/calls\/(\d+)\/approve$/))) {
+      const row = getCall(parseIdParam(m[1]));
+      if (!row) throw new HttpError(404, "Tool call not found");
+      if (row.decision !== "needs_approval" || !row.approval) throw new HttpError(409, "This call is not waiting for approval.");
+      const agent = integrationFor(row.integration);
+      if (agent.capabilities.askPrompt) throw new HttpError(409, `${agent.name} asks for this approval in its own prompt.`);
+      if (row.approved_at) throw new HttpError(409, "This call is already approved.");
+      const rules = parseJsonList(row.approval_rules);
+      if (row.approval === "ask_developer_once") for (const rule of rules) saveApproval(rule, row.approval);
+      else
+        addPass(
+          {
+            integration: row.integration,
+            sessionId: row.session_id ?? "",
+            cwd: row.project ?? "",
+            toolName: row.tool_name,
+            toolInput: parseJsonOrText(row.tool_input),
+          },
+          rules,
+          new Date(Date.now() + PASS_MS).toISOString()
+        );
+      markApproved(row.id);
+      const approved = toCall(getCall(row.id)!);
+      broadcast("calls", [approved]);
+      return sendJson(res, 200, approved);
+    }
+    if (method === "GET" && path === "/api/approvals") return sendJson(res, 200, listApprovals());
+    if (method === "DELETE" && (m = path.match(/^\/api\/approvals\/([0-9a-f]{64})$/))) {
+      if (!deleteApproval(m[1])) throw new HttpError(404, "Approval not found");
+      return sendJson(res, 200, { ok: true });
+    }
+
     if (method === "GET" && path === "/api/rules/export") {
       const date = new Date().toISOString().slice(0, 10);
       res.writeHead(200, {
@@ -529,13 +599,15 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       const effect = body.effect;
       const rule = typeof body.rule === "string" ? body.rule.trim() : "";
       if ((effect !== "allow" && effect !== "deny") || !rule) {
-        throw new HttpError(400, 'Expected { effect: "allow" | "deny", rule: "Tool(pattern)", note?, techStacks? }');
+        throw new HttpError(400, 'Expected { effect: "allow" | "deny", rule: "Tool(pattern)", note?, techStacks?, approval? }');
       }
       const note = optNote(body.note);
       const techStacks = optStacks(body.techStacks);
+      const approval = optApproval(body.approval, effect);
       const groupId = typeof body.groupId === "number" ? body.groupId : null;
-      if (rulesManaged()) return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note, techStacks));
-      return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId, techStacks) });
+      if (rulesManaged())
+        return sendJson(res, 201, await addOrgRules([rule], effect, groupId, body.groupKey, note, techStacks, approval));
+      return sendJson(res, 201, { id: addRule(effect, rule, note, "dashboard", groupId, techStacks, approval) });
     }
     if (method === "POST" && path === "/api/rules/test") {
       const body = await readBody(req);
@@ -548,12 +620,20 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
       const id = parseIdParam(m[1]);
       if (method === "PATCH") {
         const body = await readBody(req);
-        if (typeof body.enabled !== "boolean" && typeof body.groupId !== "number")
-          throw new HttpError(400, "Expected { enabled: boolean } or { groupId: number }");
+        if (typeof body.enabled !== "boolean" && typeof body.groupId !== "number" && typeof body.approval !== "string")
+          throw new HttpError(400, "Expected { enabled: boolean }, { groupId: number } or { approval: string }");
+        let approval: ApprovalMode | undefined;
+        if (body.approval !== undefined) {
+          const rule = getRule(id);
+          if (!rule) throw new HttpError(404, "Rule not found");
+          approval = optApproval(body.approval, rule.effect);
+        }
         if (rulesManaged()) {
           if (typeof body.enabled === "boolean") throw new HttpError(403, "Rules are managed by your organization.");
-          return sendJson(res, 200, await moveOrgRule(id, body, body.groupId as number, body.groupKey));
+          const groupId = typeof body.groupId === "number" ? body.groupId : undefined;
+          return sendJson(res, 200, await updateOrgRule(id, body, { groupId, groupKey: body.groupKey, approval }));
         }
+        if (approval && !setRuleApproval(id, approval)) throw new HttpError(404, "Rule not found");
         if (typeof body.groupId === "number" && !moveRule(id, body.groupId)) throw new HttpError(404, "Rule not found");
         if (typeof body.enabled === "boolean" && !setRuleEnabled(id, body.enabled)) throw new HttpError(404, "Rule not found");
         return sendJson(res, 200, { ok: true });
@@ -708,6 +788,7 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
   }
   const address = server.address();
   if (address && typeof address === "object") port = address.port;
+  setSetting("dashboard:port", String(port)); // the approval link for agents points here
 
   // Every 5 minutes, never throws. With Codex hooks a sync (activity, then the company content; a download only when
   // its version changed): Codex syncs only when a chat sends its first message. Otherwise leftover activity only.
@@ -724,11 +805,13 @@ export async function startDashboard(options: DashboardOptions): Promise<Dashboa
     url: `http://127.0.0.1:${port}/?token=${token}`,
     close: () =>
       new Promise<void>((resolve) => {
+        closed = true;
         clearInterval(pollTimer);
         clearInterval(heartbeat);
         clearInterval(syncTimer);
         for (const client of clients) client.end();
         clients.clear();
+        if (getSetting("dashboard:port") === String(port)) deleteSettings("dashboard:port");
         server.close(() => resolve());
       }),
   };
