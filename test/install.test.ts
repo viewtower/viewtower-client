@@ -32,6 +32,18 @@ test("installRuntime copies the package to a fixed folder and replaces an older 
   assert.throws(() => installRuntime(join(root, "nobuild"), join(root, "rt2")), /No build found/);
 });
 
+test("the runtime copy holds the package files the hooks read", () => {
+  const root = mkdtempSync(join(tmpdir(), "viewtower-runtime-"));
+  const from = join(root, "pkg");
+  const dir = join(root, "runtime");
+  mkdirSync(join(from, "dist"), { recursive: true });
+  mkdirSync(join(from, "assets"));
+  writeFileSync(join(from, "dist", "main.js"), "");
+  writeFileSync(join(from, "assets", "codex-model-template.json"), "{}");
+  installRuntime(from, dir);
+  assert.equal(existsSync(join(dir, "assets", "codex-model-template.json")), true); // a Codex provider needs it
+});
+
 const tempSettings = (content?: unknown) => {
   const path = join(mkdtempSync(join(tmpdir(), "viewtower-install-")), "settings.json");
   if (content !== undefined) writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content, null, 2));

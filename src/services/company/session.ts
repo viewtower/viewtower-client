@@ -133,7 +133,7 @@ export function logout(): void {
   deleteSettings("auth:");
   deleteSettings("company:");
   deleteSettings("notice:");
-  writeOrgContent([], []); // the company's skills and connectors leave with the login
+  writeOrgContent([], [], null); // the company's skills, connectors and provider leave with the login
 }
 
 /** The server ended the session (logged out elsewhere, expired, revoked): log out and leave a notice for the agent hooks. */

@@ -1,12 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { OrgSkill } from "../../services/company/sync";
 
-/** Writes only when the text differs, so agents watching the file don't reload on every sync. */
-export function writeFileIfChanged(path: string, text: string): void {
+/** Writes only when the text differs, so agents watching the file don't reload on every sync. `mode` is set in any case. */
+export function writeFileIfChanged(path: string, text: string, mode?: number): void {
+  if (mode !== undefined && existsSync(path)) chmodSync(path, mode);
   if (existsSync(path) && readFileSync(path, "utf8") === text) return;
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text);
+  writeFileSync(path, text, { mode });
 }
 
 /** SKILL.md of an org skill. A JSON string is a valid YAML scalar, so any description is safe in the frontmatter. */

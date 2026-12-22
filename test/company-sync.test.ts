@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -114,7 +114,7 @@ test("a client without the current bundle format sends no version", async () => 
   const calls = stubFetch(() => [200, BUNDLE]);
   await m.syncNow(true);
   assert.deepEqual(calls[0].body, { hooks_installed: true });
-  assert.equal(m.getSetting("company:format"), "3");
+  assert.equal(m.getSetting("company:format"), "4");
 });
 
 test("claude-plugin (run by Claude at session start) syncs and prints the org plugin folder; logged out it is empty", async () => {
@@ -610,4 +610,88 @@ test("an unreachable or failing token endpoint keeps the session", async () => {
   await assert.rejects(m.syncNow(true), /Server error 503/);
   assert.equal(managed(), true);
   assert.equal(m.getSetting("notice:session_expired"), undefined);
+});
+
+test("sync stores a valid provider under company:provider and drops an invalid one", async () => {
+  m.storeTokens({ access_token: "tok-1", refresh_token: "ref-1", expires_in: 3600 }, "dev@company.test");
+  const provider = {
+    base_url: "https://openrouter.ai/api",
+    models: [
+      { model: "a/b:free", label: "A" },
+      { model: "c/d", label: "C" },
+    ],
+    default_model: "a/b:free",
+    api_key: "sk-or-abcdefgh",
+    key_source: "own",
+  };
+  const stored = async (p: unknown) => {
+    stubFetch(() => [200, { ...BUNDLE, provider: p }]);
+    await m.syncNow(true);
+    return JSON.parse(m.getSetting("company:provider")!);
+  };
+  assert.deepEqual(await stored(provider), provider);
+  assert.equal(await stored({ ...provider, base_url: "http://example.com" }), null);
+  assert.equal(await stored({ ...provider, base_url: "https://u:p@example.com" }), null);
+  for (const base_url of [
+    "https://",
+    "https://exa mple.com",
+    "https://example.com/a b",
+    "https://example.com?q=1",
+    "https://example.com#x",
+  ])
+    assert.equal(await stored({ ...provider, base_url }), null, base_url);
+  const emoji = {
+    ...provider,
+    models: [{ ...provider.models[0], label: "😀".repeat(60) }],
+    default_model: provider.models[0].model,
+  };
+  assert.deepEqual(await stored(emoji), emoji);
+  assert.equal(await stored({ ...provider, models: [provider.models[0], provider.models[0]] }), null);
+  assert.equal(await stored({ ...provider, default_model: "missing" }), null);
+  assert.equal(await stored({ ...provider, api_key: "has space" }), null);
+  assert.equal(await stored({ ...provider, models: [{ model: "a b", label: "A" }], default_model: "a b" }), null);
+  assert.equal(await stored(undefined), null);
+});
+
+test("the bundle format was bumped past 3", async () => {
+  m.storeTokens({ access_token: "tok-1", refresh_token: "ref-1", expires_in: 3600 }, "dev@company.test");
+  stubFetch(() => [200, BUNDLE]);
+  await m.syncNow(true);
+  assert.notEqual(m.getSetting("company:format"), "3");
+});
+
+test("with agent hooks installed, sync writes the provider, logout restores the developer's own values", async () => {
+  m.storeTokens({ access_token: "tok-1", refresh_token: "ref-1", expires_in: 3600 }, "dev@company.test");
+  const codex = await import("../src/integrations/codex/settings");
+  const claude = await import("../src/integrations/claude/settings");
+  const { setCodexStopRunner } = await import("../src/integrations/codex/provider");
+  const { logout } = await import("../src/services/company/session");
+  setCodexStopRunner(() => undefined);
+  const settings = join(dir, "claude", "settings.json");
+  const codexConfig = join(dir, "codex", "config.toml");
+  codex.installHooks();
+  claude.installHooks({ installed: true });
+  const own = JSON.parse(readFileSync(settings, "utf8"));
+  writeFileSync(settings, JSON.stringify({ ...own, model: "opus" }));
+  try {
+    const provider = {
+      base_url: "https://openrouter.ai/api",
+      models: [{ model: "a/b:free", label: "A" }],
+      default_model: "a/b:free",
+      api_key: "sk-or-abcdefgh",
+      key_source: "global",
+    };
+    stubFetch(() => [200, { ...BUNDLE, version: 50, provider }]);
+    await m.syncNow(true);
+    assert.equal(JSON.parse(readFileSync(settings, "utf8")).model, "a/b:free");
+    assert.match(readFileSync(codexConfig, "utf8"), /\[model_providers\.viewtower\]/);
+
+    logout();
+    assert.equal(JSON.parse(readFileSync(settings, "utf8")).model, "opus");
+    assert.ok(!readFileSync(codexConfig, "utf8").includes("model_providers"));
+  } finally {
+    codex.uninstallHooks();
+    claude.uninstallHooks();
+    m.storeTokens({ access_token: "tok-1", refresh_token: "ref-1", expires_in: 3600 }, "dev@company.test");
+  }
 });

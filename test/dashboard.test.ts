@@ -690,3 +690,25 @@ test("portInUse", async () => {
   await new Promise((resolve) => probe.close(resolve));
   assert.equal(await portInUse(closed), false);
 });
+
+test("the company's provider is listed without its key, none when nothing is synced", async () => {
+  const { deleteSettings, setSetting } = await import("../src/storage/tables/settings");
+  assert.equal((await (await api("GET", "/api/company")).json()).provider, null);
+  const provider = {
+    base_url: "https://openrouter.ai/api",
+    models: [{ model: "a/b:free", label: "A" }],
+    default_model: "a/b:free",
+    api_key: "sk-or-secret123",
+    key_source: "own",
+  };
+  setSetting("company:provider", JSON.stringify(provider));
+  try {
+    const res = await api("GET", "/api/company");
+    const text = await res.text();
+    assert.ok(!text.includes("sk-or-secret123"));
+    const { api_key: _key, ...shown } = provider;
+    assert.deepEqual(JSON.parse(text).provider, shown);
+  } finally {
+    deleteSettings("company:");
+  }
+});

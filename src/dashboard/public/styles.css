@@ -1989,6 +1989,16 @@ dd {
 dl.flush {
   margin-top: 0;
 }
+.setting > dl {
+  flex: 1;
+  font-size: 12.5px;
+}
+.provider-models {
+  display: grid;
+  gap: 4px;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
 .banner-actions {
   align-items: center;
   flex-wrap: wrap;
