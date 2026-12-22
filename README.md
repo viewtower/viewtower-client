@@ -179,7 +179,7 @@ Rules decide which tool calls are allowed. They are grouped under plain-language
 **How a call is decided:**
 
 1. A matching **deny** rule blocks the call. Deny always wins.
-2. Otherwise, a matching **allow** rule lets it continue.
+2. Otherwise, a matching **allow** rule lets it continue, after your approval if the rule asks for it.
 3. If no rule matches, the call is blocked as **unlisted**.
 
 **Rule examples:**
@@ -201,6 +201,10 @@ In paths, `*` matches within one folder and `**` matches across folders. `{cwd}`
 A script that cannot be inspected (over 1 MB, binary, or more than 50 files through its imports) is blocked. Turn off Script inspection to run it.
 
 **A call was blocked and you need it?** Open it on the Activity page and choose **Allow this call…**. viewtower suggests an exact rule and a broader one; pick the narrowest that works. If a _deny_ rule blocked it, an allow rule can't override it. Edit or turn off that deny rule instead.
+
+**Ask the developer first:** an allow rule can require your approval, either **Ask every time** or **Ask once** (remembered on your machine; revoke it under **Saved approvals** on the Rules page). Claude Code shows its own permission prompt. Codex and opencode block the call until you click **Approve** on the Activity page and the agent retries; for **Ask every time** that lets the exact same call through once, in the same session and folder, within 10 minutes. Only `enforce` mode asks.
+
+Limitation: a Claude Code call you approve but cancel before it finishes is never reported back, so the company activity lists it as denied after an hour.
 
 **Share rules:** use **Export** and **Import…** on the Rules page. Import shows a preview first. **Add** keeps your rules; **Replace** removes them first.
 

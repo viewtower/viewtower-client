@@ -799,6 +799,7 @@ tbody tr:last-child td {
   white-space: nowrap;
 }
 .b-allowed,
+.b-approved,
 .b-allow {
   background: var(--ok-soft);
   color: var(--ok);
@@ -808,7 +809,8 @@ tbody tr:last-child td {
   background: var(--bad-soft);
   color: var(--bad);
 }
-.b-would_deny {
+.b-would_deny,
+.b-needs_approval {
   background: var(--warn-soft);
   color: var(--warn);
 }
@@ -953,6 +955,10 @@ tbody tr:last-child td {
 }
 .verdict .ok {
   color: var(--ok);
+  font-weight: 600;
+}
+.verdict .warn {
+  color: var(--warn);
   font-weight: 600;
 }
 .verdict .bad {
@@ -1210,12 +1216,16 @@ button.ps:hover {
   text-decoration-color: var(--faint);
 }
 .rg-body {
+  container-type: inline-size;
   background: var(--sunken);
   border-top: 1px solid var(--border);
   padding-bottom: 4px;
 }
 .table-wrap {
   overflow-x: auto;
+}
+.rg-rules :is(th, td):not(:first-child) {
+  padding-inline: 10px;
 }
 .rg-rules td {
   padding: 7px 16px;
@@ -1245,6 +1255,18 @@ select.sm {
   font-size: 12.5px;
   max-width: 180px;
   color: var(--muted);
+}
+/* Source is the least useful column when space is short. */
+@container (max-width: 860px) {
+  .rg-rules :is(th, td):nth-child(5) {
+    display: none;
+  }
+  .rg-rules .rule-cell {
+    min-width: 140px;
+  }
+  .rule-actions select.sm {
+    max-width: 92px;
+  }
 }
 .rg-hidden {
   padding: 6px 16px;
@@ -1645,6 +1667,20 @@ dd {
   flex-direction: column;
   margin-bottom: 0;
 }
+#page-rules > #approvals-card {
+  flex: none;
+  max-height: 30%;
+  margin-top: 16px;
+}
+#approvals-card .table-wrap {
+  overflow: auto;
+}
+/* On short windows the page scrolls, so the saved approvals don't squeeze out the rules. */
+@media (min-width: 761px) {
+  #page-rules:has(#approvals-card:not([hidden])) {
+    min-height: 820px;
+  }
+}
 #rule-groups {
   flex: 1;
   min-height: 0;
@@ -1950,8 +1986,7 @@ dd {
   #rule-groups {
     overflow: visible;
   }
-  .rg-count,
-  .rg-rules td:nth-child(4) {
+  .rg-count {
     display: none;
   }
 }

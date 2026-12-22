@@ -1,6 +1,6 @@
 // Rules page: rule groups (one policy each, with its rules), test box, import/export/defaults.
 import { $, $$, api, esc, guard, loadStackOptions, parseStacks, state, toast, token } from "./core.js";
-import { fmtTime, foundLine, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
+import { APPROVAL_LABELS, fmtTime, foundLine, LOCKED_HINT, lockedAttrs, orgAdmin } from "./format.js";
 
 // An admin's delete goes to the organization, so the confirm says so.
 const orgNote = () => (orgAdmin() ? "\nRemoves this for all organization members." : "");
@@ -11,11 +11,12 @@ const ruleRef = (rule) => ({ rule: rule.rule, effect: rule.effect });
 
 // ---------- loading ----------
 export async function loadRules() {
-  const [rules, groups, defaults, company] = await Promise.all([
+  const [rules, groups, defaults, company, approvals] = await Promise.all([
     api("GET", "/api/rules"),
     api("GET", "/api/rule-groups"),
     api("GET", "/api/rules/defaults"),
     api("GET", "/api/company"),
+    api("GET", "/api/approvals"),
   ]);
   state.rules = rules;
   state.groups = groups;
@@ -23,8 +24,36 @@ export async function loadRules() {
   state.company = company;
   loadStackOptions();
   renderRules();
+  renderApprovals(approvals);
   renderDefaultsBanner();
 }
+
+// ---------- saved approvals ("ask once" rules the developer approved) ----------
+function renderApprovals(approvals) {
+  $("#approvals-card").hidden = !approvals.length;
+  $("#approvals-list").innerHTML = approvals
+    .map(
+      (a) => `<tr><td class="mono rule-cell">${esc(a.rule)}</td><td>${esc(APPROVAL_LABELS[a.mode] ?? a.mode)}</td>
+        <td class="muted">${esc(fmtTime(a.approved_at))}</td>
+        <td class="rule-actions"><button class="btn sm ghost-danger" type="button" data-revoke="${esc(a.key)}">Revoke</button></td></tr>`
+    )
+    .join("");
+}
+$("#approvals-list").addEventListener(
+  "click",
+  guard(async (e) => {
+    const btn = e.target.closest("[data-revoke]");
+    if (!btn) return;
+    await api("DELETE", `/api/approvals/${btn.dataset.revoke}`);
+    toast("Approval revoked: the rule asks again");
+    await loadRules();
+  })
+);
+
+const approvalOptions = (selected) =>
+  Object.entries(APPROVAL_LABELS)
+    .map(([mode, label]) => `<option value="${mode}"${mode === selected ? " selected" : ""}>${label}</option>`)
+    .join("");
 
 /** "deny" when a group only blocks, "allow" when it only allows, "mixed" otherwise (also when empty). */
 function groupKind(rules) {
@@ -142,9 +171,10 @@ function groupBody(g, allGroups, editing) {
           .filter((s) => s !== "general")
           .map((s) => ` <span class="pill">${esc(s)}</span>`)
           .join("")}</td>
+        <td>${r.effect === "allow" ? `<select class="sm" data-act="approval" aria-label="Developer approval"${lock}>${approvalOptions(r.approval)}</select>` : ""}</td>
         <td class="note-cell">${esc(r.note)}</td>
         <td class="muted">${esc(r.source)}</td>
-        <td>${orgAdmin() ? "" : `<label class="switch"><input type="checkbox" data-act="toggle" ${r.enabled ? "checked" : ""} aria-label="Rule enabled"${lock}><span></span></label>`}</td>
+        ${orgAdmin() ? "" : `<td><label class="switch"><input type="checkbox" data-act="toggle" ${r.enabled ? "checked" : ""} aria-label="Rule enabled"${lock}><span></span></label></td>`}
         <td class="rule-actions">${
           moveTargets.length
             ? `<select class="sm" data-act="move" aria-label="Move to group"${lock}><option value="">Move to…</option>${moveTargets
@@ -169,12 +199,13 @@ function groupBody(g, allGroups, editing) {
     }
     ${
       g.shown.length
-        ? `<div class="table-wrap"><table class="rg-rules"><thead><tr><th>Effect</th><th>Rule</th><th>Comment</th><th>Source</th><th>Enabled</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        ? `<div class="table-wrap"><table class="rg-rules"><thead><tr><th>Effect</th><th>Rule</th><th>Approval</th><th>Comment</th><th>Source</th>${orgAdmin() ? "" : "<th>Enabled</th>"}<th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`
         : `<div class="empty compact">${g.rules.length ? "No rules match the filter." : lock ? "No rules in this group." : "No rules in this group yet. Add the first one below."}</div>`
     }
     ${hidden ? `<div class="rg-hidden muted small">${hidden} more rule${hidden === 1 ? "" : "s"} hidden by the filter.</div>` : ""}
     <form class="rg-add" data-act="add-rule">
       <select name="effect" aria-label="Effect"${lock}><option value="deny" ${defaultEffect === "deny" ? "selected" : ""}>deny</option><option value="allow" ${defaultEffect === "allow" ? "selected" : ""}>allow</option></select>
+      <select name="approval" aria-label="Developer approval"${defaultEffect === "deny" ? " hidden" : ""}${lock}>${approvalOptions("global")}</select>
       <input type="text" name="rule" class="mono" placeholder="${defaultEffect === "deny" ? "Shell(docker system prune*)" : "Shell(docker compose *)"}" aria-label="Rule" required${lock} />
       <input type="text" name="note" placeholder="Note (optional)" aria-label="Note"${lock} />
       <input type="text" name="stacks" list="stack-options" placeholder="Tech stacks (optional)" aria-label="Tech stacks"${lock} />
@@ -241,6 +272,18 @@ $("#rule-groups").addEventListener(
       await api("PATCH", `/api/rules/${rule.id}`, { enabled: el.checked });
       rule.enabled = el.checked ? 1 : 0;
       renderRules();
+    } else if (el.dataset.act === "add-rule" && e.target.name === "effect") {
+      el.elements.approval.hidden = e.target.value === "deny";
+    } else if (el.dataset.act === "approval") {
+      const rule = ruleOf(el);
+      try {
+        const r = await api("PATCH", `/api/rules/${rule.id}`, { ...ruleRef(rule), approval: el.value });
+        toast(`Approval: ${APPROVAL_LABELS[el.value]}${later(r)}`);
+      } finally {
+        await loadRules(); // after a refused change the select shows the stored mode again
+        const now = state.rules.find((r) => r.effect === rule.effect && r.rule === rule.rule);
+        if (now) $(`#rule-groups tr[data-id="${now.id}"] [data-act="approval"]`)?.focus();
+      }
     } else if (el.dataset.act === "move" && el.value) {
       const rule = ruleOf(el);
       const target = state.groups.find((g) => String(g.id) === el.value);
@@ -251,6 +294,13 @@ $("#rule-groups").addEventListener(
     }
   })
 );
+
+// Arrow keys on a closed select would save every option passed on the way: open the list instead.
+$("#rule-groups").addEventListener("keydown", (e) => {
+  if (!e.target.matches('[data-act="approval"]') || !["ArrowUp", "ArrowDown"].includes(e.key) || !e.target.showPicker) return;
+  e.preventDefault();
+  e.target.showPicker();
+});
 
 $("#rule-groups").addEventListener(
   "submit",
@@ -270,6 +320,7 @@ $("#rule-groups").addEventListener(
           effect: data.get("effect"),
           rule: data.get("rule"),
           note: data.get("note"),
+          approval: data.get("effect") === "allow" ? data.get("approval") : "global",
           techStacks: parseStacks(data.get("stacks") || ""),
           groupId: g.id,
           groupKey: g.key,
@@ -348,11 +399,13 @@ export async function runTest() {
     const verdict =
       v.decision === "allow"
         ? '<span class="ok">Allowed</span>'
-        : v.reason === "rule"
-          ? `<span class="bad">Not allowed</span>${v.rule.group ? `: <b>${esc(v.rule.group)}</b>` : ""} <span class="muted">(deny #${v.rule.id} <code>${esc(v.rule.rule)}</code>${v.rule.note ? ` · ${esc(v.rule.note)}` : ""})</span>`
-          : v.reason === "uninspectable"
-            ? `<span class="bad">Denied</span> <span class="muted">could not be inspected (${esc(v.detail)})</span>`
-            : '<span class="bad">Denied</span> <span class="muted">no rule allows it</span>';
+        : v.decision === "ask"
+          ? `<span class="warn">Needs developer approval</span> <span class="muted">(${esc(APPROVAL_LABELS[v.approval])}, allow #${v.rule.id} <code>${esc(v.rule.rule)}</code>)</span>`
+          : v.reason === "rule"
+            ? `<span class="bad">Not allowed</span>${v.rule.group ? `: <b>${esc(v.rule.group)}</b>` : ""} <span class="muted">(deny #${v.rule.id} <code>${esc(v.rule.rule)}</code>${v.rule.note ? ` · ${esc(v.rule.note)}` : ""})</span>`
+            : v.reason === "uninspectable"
+              ? `<span class="bad">Denied</span> <span class="muted">could not be inspected (${esc(v.detail)})</span>`
+              : '<span class="bad">Denied</span> <span class="muted">no rule allows it</span>';
     const found = v.found ? `<div class="mt4 muted">${foundLine(v.found)}</div>` : "";
     out.innerHTML = parts + `<div class="mt4">${verdict}</div>${found}`;
   } catch (e) {

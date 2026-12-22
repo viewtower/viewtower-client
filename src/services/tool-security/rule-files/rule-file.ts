@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { APPROVAL_MODES, type ApprovalMode } from "../../../entities/tool-call";
 import { packageFile } from "../../../helpers/paths";
+import { STRICTNESS } from "../matching/engine";
 import { parseRule } from "../matching/pattern";
 
 // Rule files: a JSON document with rule groups. Each group is one policy in plain words with the
@@ -16,12 +18,18 @@ import { parseRule } from "../matching/pattern";
 //   ]
 // }
 //
-// Every rule entry is { rule, note?, enabled?, techStacks? } (rules/rule-file.schema.json). techStacks
-// lists the tech stacks an allow rule is for ("general" = all); see disabledStacks(). For hand-written
-// files, import also accepts a plain rule string as shorthand; export always writes objects.
+// Every rule entry is { rule, note?, enabled?, techStacks?, approval? } (rules/rule-file.schema.json). techStacks
+// lists the tech stacks an allow rule is for ("general" = all); see disabledStacks(). approval (allow rules
+// only) says whether the developer must approve the call. For hand-written files, import also accepts a plain rule string as shorthand; export always writes objects.
 // Files in the older format (top-level "allow" and "deny" lists, no groups) are imported as one group.
 
-export type RuleObject = { rule: string; note?: string | null; enabled?: boolean; techStacks?: string[] };
+export type RuleObject = {
+  rule: string;
+  note?: string | null;
+  enabled?: boolean;
+  techStacks?: string[];
+  approval?: ApprovalMode;
+};
 export type RuleEntry = RuleObject | string;
 
 export interface RuleGroupEntry {
@@ -51,6 +59,7 @@ export interface NormalizedRule {
   enabled: boolean;
   /** Tech stacks the rule is for; null means all. */
   techStacks: string[] | null;
+  approval: ApprovalMode;
   /** Key of the group the rule belongs to. */
   group: string;
 }
@@ -124,7 +133,7 @@ export function parseRuleFile(file: unknown): NormalizedGroup[] {
   const problems: string[] = [];
   const groups: NormalizedGroup[] = [];
   // A rule (effect + text) exists once; a repeat in a later group is dropped.
-  const seenRules = new Set<string>();
+  const seenRules = new Map<string, NormalizedRule>();
   const seenGroups = new Set<string>();
 
   const readRules = (group: NormalizedGroup, source: Record<string, unknown>, where: string) => {
@@ -142,11 +151,12 @@ export function parseRuleFile(file: unknown): NormalizedGroup[] {
           problems.push(`${at}: expected "Tool(pattern)" or { "rule": "Tool(pattern)", "note": "..." }.`);
           return;
         }
-        const { rule, note, enabled, techStacks } = obj as {
+        const { rule, note, enabled, techStacks, approval } = obj as {
           rule: string;
           note?: unknown;
           enabled?: unknown;
           techStacks?: unknown;
+          approval?: unknown;
         };
         try {
           parseRule(rule);
@@ -159,17 +169,28 @@ export function parseRuleFile(file: unknown): NormalizedGroup[] {
         const stacks =
           Array.isArray(techStacks) && techStacks.every((s) => typeof s === "string" && s.trim()) ? techStacks : null;
         if (techStacks !== undefined && !stacks) problems.push(`${at}: "techStacks" must be a list of names, e.g. ["npm"].`);
+        const mode = approval === undefined ? "global" : APPROVAL_MODES.find((x) => x === approval);
+        if (!mode) problems.push(`${at}: "approval" must be one of ${APPROVAL_MODES.join(", ")}.`);
+        else if (effect === "deny" && approval !== undefined)
+          problems.push(`${at}: "approval" is only for allow rules; a deny rule always blocks.`);
         const key = `${effect}\n${rule.trim()}`;
-        if (seenRules.has(key)) return; // duplicates are harmless; keep the first
-        seenRules.add(key);
-        group.rules.push({
+        const seen = seenRules.get(key);
+        if (seen) {
+          // Keep the first, but never lose a stricter approval.
+          if (mode && STRICTNESS[mode] > STRICTNESS[seen.approval]) seen.approval = mode;
+          return;
+        }
+        const normalized: NormalizedRule = {
           effect,
           rule: rule.trim(),
           note: typeof note === "string" && note.trim() ? note.trim() : null,
           enabled: enabled !== false,
           techStacks: stacks?.length ? stacks.map((s: string) => s.trim().toLowerCase()) : null,
+          approval: mode ?? "global",
           group: group.key,
-        });
+        };
+        seenRules.set(key, normalized);
+        group.rules.push(normalized);
       });
     }
   };

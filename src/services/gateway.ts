@@ -1,18 +1,19 @@
 import type { ToolCall, ToolResult } from "../entities/tool-call";
 import { logError } from "../helpers/errors";
 import { emitEvent } from "./activity/events";
+import { saveApproval } from "../storage/tables/rule-approvals";
 import { completeCall, insertCall } from "../storage/tables/tool-calls";
 import { forgetContext, reduceToolResult, type ReduceResult } from "./reduction";
 import { inputTokens } from "./reduction/adapters";
 import { effectiveMode, features, getMode, modeOverride } from "./settings";
 import { checkToolSecurity, type SecurityCheck } from "./tool-security";
-import { gatewayErrorMessage } from "./tool-security/messages";
+import { askReason, gatewayErrorMessage } from "./tool-security/messages";
 import { traceToolCall } from "./trace/handler";
 
 // The gateway workflow, independent of any agent. Mode "off" skips all of it: nothing is checked, recorded,
 // shortened or traced.
 //
-//   before a tool call:  1. tool security                          → may block the call
+//   before a tool call:  1. tool security                          → may block the call, or ask the developer
 //                        2. log the call
 //   after a tool call:   1. result reduction (feature tokenSavings) → may shrink the result
 //                        2. log result and token figures
@@ -25,6 +26,8 @@ import { traceToolCall } from "./trace/handler";
 export interface BeforeToolCall {
   /** Set when the call must not run: the message for the agent. */
   block?: string;
+  /** Set when the agent must ask the developer first (askPrompt agents only): the reason shown in its prompt. */
+  ask?: string;
 }
 
 export interface AfterToolCall {
@@ -34,15 +37,21 @@ export interface AfterToolCall {
 
 export interface GatewayCapabilities {
   replaceOutput?: boolean;
+  /** The agent can show its own permission prompt for a call when the hook asks for it. */
+  askPrompt?: boolean;
 }
 
-export function beforeToolCall(call: ToolCall): BeforeToolCall {
+export function beforeToolCall(call: ToolCall, capabilities: GatewayCapabilities = {}): BeforeToolCall {
   const mode = effectiveMode();
   if (mode === "off") return {};
 
   // 1. Tool security
   const check = checkToolSecurity(call, mode);
-  if (check.decision === "denied") {
+  if (check.approval && capabilities.askPrompt) {
+    record(call, check);
+    return { ask: askReason(check.approval.rules) };
+  }
+  if (check.decision === "denied" || check.decision === "needs_approval") {
     record(call, check);
     return { block: check.message ?? gatewayErrorMessage() };
   }
@@ -82,7 +91,7 @@ export function afterToolCall(call: ToolCall, result: ToolResult, capabilities: 
   }
 
   // 2. Log
-  completeCall({
+  const approved = completeCall({
     integration: call.integration,
     toolUseId: call.toolUseId,
     sessionId: call.sessionId,
@@ -99,7 +108,9 @@ export function afterToolCall(call: ToolCall, result: ToolResult, capabilities: 
     resultTokensAfter: reduced?.resultTokensAfter ?? null,
     reduction: reduced?.breakdown.length ? reduced.breakdown : undefined,
     reducedResult: reduced?.response,
+    askPrompt: capabilities.askPrompt,
   });
+  if (approved?.mode === "ask_developer_once") for (const rule of approved.rules) saveApproval(rule, approved.mode);
   emitEvent({ type: "post", toolUseId: call.toolUseId, sessionId: call.sessionId, toolName: call.toolName });
 
   // 3. Trace. Like reduction, a failure here must never affect the tool call.
@@ -135,6 +146,7 @@ function record(call: ToolCall, check: SecurityCheck): void {
     ruleId: check.ruleId,
     inspectError: check.inspectError,
     found: check.found,
+    approval: check.approval,
   });
   emitEvent({
     type: "pre",

@@ -211,6 +211,7 @@
                   <option value="">All decisions</option>
                   <option value="allowed">Allowed</option>
                   <option value="denied">Denied</option>
+                  <option value="needs_approval">Needs approval</option>
                 </select>
               </div>
               <div id="grouped-view" class="groups"></div>
@@ -431,6 +432,25 @@
                 in paths <code>*</code> stays in a folder, <code>**</code> crosses folders · <code>{cwd}</code> project folder ·
                 <code>{home}</code> home folder · <code>{tmp}</code> temp folder · tool groups <code>Shell</code>,
                 <code>FileRead</code>, <code>FileEdit</code>, <code>File</code>
+              </div>
+            </div>
+            <div class="card rules-card" id="approvals-card" hidden>
+              <div class="card-head">
+                <h2>Saved approvals</h2>
+                <span class="sub">Rules set to "Ask once" that you approved on this machine</span>
+              </div>
+              <div class="table-wrap">
+                <table class="rg-rules">
+                  <thead>
+                    <tr>
+                      <th>Rule</th>
+                      <th>Approval</th>
+                      <th>Approved</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="approvals-list"></tbody>
+                </table>
               </div>
             </div>
           </section>

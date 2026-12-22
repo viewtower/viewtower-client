@@ -22,7 +22,16 @@ export const baseName = (p) =>
         .split(/[\\/]/)
         .pop()
     : "";
-export const decisionLabel = { allowed: "Allowed", denied: "Denied", would_deny: "Denied", observed: "Observed" };
+export const decisionLabel = {
+  allowed: "Allowed",
+  denied: "Denied",
+  would_deny: "Denied",
+  needs_approval: "Needs approval",
+  approved: "Approved",
+  observed: "Observed",
+};
+/** Approval modes of an allow rule, as shown in the selects and pills. */
+export const APPROVAL_LABELS = { global: "No approval", ask_developer: "Ask every time", ask_developer_once: "Ask once" };
 export const decisionBadge = (d) =>
   `<span class="badge b-${decisionLabel[d] ? d : "other"}">${esc(decisionLabel[d] || d || "?")}</span>`;
 
@@ -40,6 +49,20 @@ const allowButton = () => {
   return `<div><button class="btn sm primary" type="button" data-allow>Add rule to organization…</button></div>`;
 };
 
+/** Approves a call that waits for the developer; approvals are the developer's own, also under an organization. */
+export const approveButton = (c) =>
+  c.decision === "needs_approval" && !c.approval?.inAgent && !c.approval?.approvedAt
+    ? `<button class="btn sm primary" type="button" data-approve="${c.id}">Approve</button>`
+    : "";
+/** The badge of a call: one approved in the dashboard no longer needs approval. */
+export const callBadge = (c) => decisionBadge(c.approval?.approvedAt ? "approved" : c.decision);
+const askingRules = (c, show) => {
+  const rules = c.approval?.rules ?? [];
+  return rules.length > 1
+    ? `Rules ${rules.map(show).join(", ")} require developer approval`
+    : `Rule ${rules.map(show).join("")} requires developer approval`;
+};
+
 /** What a deny rule matched outside the command, in short (plain text). */
 export const foundShort = (f) =>
   f.kind === "script" ? `in ${f.file}: ${f.value}` : f.kind === "wildcard" ? `expands to ${f.value}` : `reads ${f.value}`;
@@ -53,11 +76,12 @@ export function foundLine(f) {
 
 /** Plain-text reason, used as a tooltip. */
 export function reasonTitle(c) {
+  if (c.decision === "needs_approval") return askingRules(c, (r) => r);
   const r = c.reason;
   if (!r) return "";
   if (r.kind === "uninspectable") return `The script could not be inspected: ${r.detail}`;
   if (r.kind === "rule") {
-    const what = r.deleted ? `rule #${r.ruleId} (deleted since)` : `${r.effect} rule #${r.ruleId}: ${r.rule}`;
+    const what = r.deleted ? `${r.rule ?? `rule #${r.ruleId}`} (deleted since)` : `${r.effect} rule #${r.ruleId}: ${r.rule}`;
     return (
       (r.group ? `${r.group}\n` : "") +
       (r.effect === "allow" ? "Allowed by " : "Denied by ") +
@@ -76,17 +100,29 @@ export function reasonShort(c) {
   if (r.kind === "uninspectable") return '<div class="reason">could not inspect</div>';
   if (r.kind === "rule") {
     const found = r.found ? `<div class="reason">${esc(foundShort(r.found))}</div>` : "";
-    return `<div class="reason mono">${r.deleted ? `rule #${r.ruleId} (deleted)` : esc(r.rule)}</div>${found}`;
+    return `<div class="reason mono">${r.deleted ? `${esc(r.rule ?? `rule #${r.ruleId}`)} (deleted)` : esc(r.rule)}</div>${found}`;
   }
   return '<div class="reason">no allow rule</div>';
 }
 
 /** Full explanation in the call details. */
 export function reasonLong(c) {
+  if (c.decision === "needs_approval") {
+    const hint = c.approval?.inAgent
+      ? "The agent asks for this in its own permission prompt."
+      : c.approval?.approvedAt
+        ? `Approved ${esc(fmtTime(c.approval.approvedAt))}. Ask the agent to retry.`
+        : c.approval?.mode === "ask_developer_once"
+          ? "Approving is remembered on this machine. Then ask the agent to retry."
+          : "Approving lets this exact call through once, in the same session, within 10 minutes. Then ask the agent to retry.";
+    return `<div class="reason-box unlisted"><div><b>${askingRules(c, (r) => `<code>${esc(r)}</code>`)}</b></div>
+      <div class="muted">${hint}</div>
+      <div>${approveButton(c)}</div></div>`;
+  }
   const r = c.reason;
   if (!r) return "";
   if (r.kind === "rule" && r.effect === "allow") {
-    return `<div class="muted note-line">Allowed by rule #${r.ruleId} <code>${esc(r.rule)}</code>${r.group ? ` · ${esc(r.group)}` : ""}</div>`;
+    return `<div class="muted note-line">Allowed by rule #${r.ruleId} <code>${esc(r.rule ?? "deleted since")}</code>${r.group ? ` · ${esc(r.group)}` : ""}</div>`;
   }
   if (r.kind === "uninspectable") {
     return `<div class="reason-box unlisted"><div><b>Denied: the script could not be inspected (${esc(r.detail)})</b></div>
@@ -95,7 +131,7 @@ export function reasonLong(c) {
   }
   if (r.kind === "rule") {
     return `<div class="reason-box deny"><div><b>${c.decision === "would_deny" ? "Denied" : "Denied"}${r.group ? `: ${esc(r.group)}` : ` by deny rule #${r.ruleId}`}</b></div>
-      ${r.deleted ? '<div class="muted">This rule has been deleted since.</div>' : `<div>Deny rule #${r.ruleId} <code>${esc(r.rule)}</code>${r.note ? ` · ${esc(r.note)}` : ""}</div>`}
+      ${r.deleted ? `<div class="muted">${r.rule ? `Deny rule <code>${esc(r.rule)}</code>` : "This rule"} has been deleted since.</div>` : `<div>Deny rule #${r.ruleId} <code>${esc(r.rule)}</code>${r.note ? ` · ${esc(r.note)}` : ""}</div>`}
       ${r.found ? `<div>${foundLine(r.found)}</div>` : ""}
       ${allowButton()}</div>`;
   }
@@ -130,11 +166,13 @@ export function callRow(c) {
   const status =
     c.decision === "denied"
       ? "denied"
-      : c.completedAt
-        ? c.durationMs != null
-          ? `${(c.durationMs / 1000).toFixed(1)}s`
-          : "completed"
-        : "running…";
+      : c.decision === "needs_approval"
+        ? approveButton(c)
+        : c.completedAt
+          ? c.durationMs != null
+            ? `${(c.durationMs / 1000).toFixed(1)}s`
+            : "completed"
+          : "running…";
   // Grep/Glob summaries are "Path: …\nArg: …"; other summaries (multi-line shell commands) stay one line.
   const lines = c.tool === "Grep" || c.tool === "Glob" ? c.summary.split("\n") : [c.summary];
   return `<tr data-id="${c.id}" class="${c._new ? "new" : ""}">
@@ -142,7 +180,7 @@ export function callRow(c) {
     <td class="tool" title="${esc(c.tool)}">${esc(toolLabel(c.tool))}${c.agentId ? ' <span class="pill" title="Called by a sub-agent">agent</span>' : ""}</td>
     <td class="summary" title="${esc(c.summary)}">${c.description ? `<div class="call-desc">${esc(c.description)}</div>` : ""}${lines.map((l) => `<div class="call-cmd mono">${esc(l)}</div>`).join("")}</td>
     <td>${tokenCell(c)}</td>
-    <td title="${esc(reasonTitle(c))}">${decisionBadge(c.decision)}${reasonShort(c)}</td>
+    <td title="${esc(reasonTitle(c))}">${callBadge(c)}${reasonShort(c)}</td>
     <td class="status">${status}</td></tr>`;
 }
 

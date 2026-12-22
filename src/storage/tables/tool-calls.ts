@@ -1,4 +1,5 @@
-import { safeStringify } from "../../helpers/json";
+import type { Approval, ApprovalMode, CallDecision } from "../../entities/tool-call";
+import { parseJsonList, safeStringify } from "../../helpers/json";
 import { sql } from "../database";
 
 // Table tool_calls: the call log. One row per tool call; written before the call (decision) and
@@ -15,8 +16,10 @@ export interface ToolCallRow {
   project: string | null;
   tool_name: string;
   tool_input: string | null;
-  decision: "allowed" | "denied" | "would_deny" | "observed";
+  decision: CallDecision | "observed";
   rule_id: number | null;
+  /** Text of the rule that decided; a company sync renumbers the rules, so rule_id may point to another one later. */
+  rule: string | null;
   input_rewrite: string | null;
   input_tokens: number | null;
   started_at: string | null;
@@ -31,6 +34,11 @@ export interface ToolCallRow {
   found_kind: string | null;
   found_file: string | null;
   found_value: string | null;
+  /** Mode and texts (JSON list) of the rules that asked for approval. */
+  approval: ApprovalMode | null;
+  approval_rules: string | null;
+  /** When the developer approved the call in the dashboard. */
+  approved_at: string | null;
 }
 
 interface CallIdentity {
@@ -46,11 +54,12 @@ interface CallIdentity {
 }
 
 export interface CallStart extends CallIdentity {
-  decision: "allowed" | "denied" | "would_deny";
+  decision: CallDecision;
   ruleId?: number | null;
   inputTokens?: number | null;
   inspectError?: string | null;
   found?: { kind: "script" | "wildcard" | "search"; file?: string; value: string } | null;
+  approval?: Approval | null;
 }
 
 export interface CallEnd extends CallIdentity {
@@ -63,6 +72,8 @@ export interface CallEnd extends CallIdentity {
   reduction?: unknown;
   /** What the agent actually received, when a strategy changed the result. */
   reducedResult?: unknown;
+  /** The agent asks for approvals in its own prompt, so a result means the developer approved the call. */
+  askPrompt?: boolean;
 }
 
 const json = (value: unknown) => (value === undefined ? null : safeStringify(value));
@@ -72,9 +83,10 @@ const SYNCED_IF_LOGGED_OUT = `NOT EXISTS (SELECT 1 FROM settings WHERE key = 'au
 export function insertCall(c: CallStart): void {
   sql(
     `INSERT INTO tool_calls (tool_use_id, session_id, agent_id, prompt_id, transcript_path, project, tool_name, tool_input,
-                             decision, rule_id, input_tokens, started_at, integration, synced,
-                             inspect_error, found_kind, found_file, found_value)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNCED_IF_LOGGED_OUT}, ?, ?, ?, ?)`
+                             decision, rule_id, rule, input_tokens, started_at, integration, synced,
+                             inspect_error, found_kind, found_file, found_value, approval, approval_rules)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT rule FROM tool_rules WHERE id = ?), ?, ?, ?,
+             ${SYNCED_IF_LOGGED_OUT}, ?, ?, ?, ?, ?, ?)`
   ).run(
     c.toolUseId,
     c.sessionId,
@@ -86,27 +98,35 @@ export function insertCall(c: CallStart): void {
     safeStringify(c.toolInput),
     c.decision,
     c.ruleId ?? null,
+    c.ruleId ?? null,
     c.inputTokens ?? null,
     new Date().toISOString(),
     c.integration ?? "claude",
     c.inspectError ?? null,
     c.found?.kind ?? null,
     c.found?.file ?? null,
-    c.found?.value ?? null
+    c.found?.value ?? null,
+    c.approval?.mode ?? null,
+    json(c.approval?.rules)
   );
 }
 
-/** Completes the row written before the call; without one (hook installed mid-session) it logs the call as "observed". */
-export function completeCall(c: CallEnd): void {
+/**
+ * Completes the row written before the call; without one (hook installed mid-session) it logs the call as "observed".
+ * With askPrompt a call that needed approval becomes allowed, and that approval is returned; other agents were blocked.
+ */
+export function completeCall(c: CallEnd): Approval | null {
   const now = new Date().toISOString();
   const updated = sql(
     `UPDATE tool_calls
         SET tool_result = ?, completed_at = ?, duration_ms = ?, result_tokens = ?, result_tokens_after = ?,
             reduction = ?, reduced_result = ?,
+            decision = CASE WHEN decision = 'needs_approval' AND ? THEN 'allowed' ELSE decision END,
             input_tokens = COALESCE(input_tokens, ?), prompt_id = COALESCE(prompt_id, ?),
             transcript_path = COALESCE(transcript_path, ?), agent_id = COALESCE(agent_id, ?)
-      WHERE tool_use_id = ? AND completed_at IS NULL`
-  ).run(
+      WHERE tool_use_id = ? AND completed_at IS NULL
+      RETURNING approval, approval_rules`
+  ).get(
     safeStringify(c.toolResult),
     now,
     c.durationMs ?? null,
@@ -114,13 +134,15 @@ export function completeCall(c: CallEnd): void {
     c.resultTokensAfter ?? null,
     json(c.reduction),
     json(c.reducedResult),
+    c.askPrompt ? 1 : 0,
     c.inputTokens ?? null,
     c.promptId ?? null,
     c.transcriptPath ?? null,
     c.agentId ?? null,
     c.toolUseId
-  );
-  if (updated.changes > 0) return;
+  ) as Pick<ToolCallRow, "approval" | "approval_rules"> | undefined;
+  if (updated)
+    return c.askPrompt && updated.approval ? { rules: parseJsonList(updated.approval_rules), mode: updated.approval } : null;
   sql(
     `INSERT INTO tool_calls (tool_use_id, session_id, agent_id, prompt_id, transcript_path, project, tool_name, tool_input,
                              decision, input_tokens, completed_at, duration_ms, tool_result, reduced_result, result_tokens,
@@ -145,10 +167,15 @@ export function completeCall(c: CallEnd): void {
     json(c.reduction),
     c.integration ?? "claude"
   );
+  return null;
 }
 
 export function getCall(id: number): ToolCallRow | undefined {
   return sql(`SELECT * FROM tool_calls WHERE id = ?`).get(id) as unknown as ToolCallRow | undefined;
+}
+
+export function markApproved(id: number): void {
+  sql(`UPDATE tool_calls SET approved_at = ? WHERE id = ?`).run(new Date().toISOString(), id);
 }
 
 export function callIdForToolUse(toolUseId: string): number | null {

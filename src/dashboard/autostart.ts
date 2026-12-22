@@ -12,6 +12,11 @@ import { getSetting } from "../storage/tables/settings";
 export const DASHBOARD_PORT = 4717;
 export const DASHBOARD_URL = `http://127.0.0.1:${DASHBOARD_PORT}/`;
 
+/** The dashboard started last, which may run on its own --port; the default one when none runs. */
+export function dashboardUrl(): string {
+  return `http://127.0.0.1:${getSetting("dashboard:port") ?? DASHBOARD_PORT}/`;
+}
+
 /** Something answers on the port (connection refused is instant; the timeout caps slow stacks). */
 export function portInUse(port = DASHBOARD_PORT): Promise<boolean> {
   return new Promise((resolve) => {

@@ -28,7 +28,9 @@ export interface Integration {
 const preReply: Integration["preReply"] = (outcome) =>
   outcome.block
     ? { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: outcome.block }
-    : undefined;
+    : outcome.ask
+      ? { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: outcome.ask }
+      : undefined;
 const postReply: Integration["postReply"] = (outcome) =>
   outcome.updatedResponse !== undefined
     ? {
@@ -41,7 +43,7 @@ const integrations: Record<string, Integration> = {
     toPrompt: claudePrompt,
     promptInfo,
     name: "Claude Code",
-    capabilities: {},
+    capabilities: { askPrompt: true },
     ...claudeSettings,
     toToolCall: (input) => claudeCall(input as ClaudeToolHookInput),
     preReply,

@@ -190,6 +190,7 @@ export function exportRules(): RuleFile & { exportedAt: string } {
       ...(r.note ? { note: r.note } : {}),
       ...(r.enabled ? {} : { enabled: false }),
       ...(r.tech_stacks ? { techStacks: JSON.parse(r.tech_stacks) as string[] } : {}),
+      ...(r.approval !== "global" ? { approval: r.approval } : {}),
     };
   };
   const groups = listGroups();
@@ -229,6 +230,7 @@ export function formatRuleFile(file: RuleFile & { exportedAt?: string }): string
       .replace(/,"note":/, ', "note": ')
       .replace(/,"enabled":/, ', "enabled": ')
       .replace(/,"techStacks":/, ', "techStacks": ')
+      .replace(/,"approval":/, ', "approval": ')
       .replace(/\}$/, " }");
   const list = (xs: RuleEntry[], indent: string) =>
     xs.length ? `[\n${xs.map((e) => `${indent}  ${rule(e)}`).join(",\n")}\n${indent}]` : "[]";
