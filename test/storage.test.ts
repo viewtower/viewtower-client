@@ -296,3 +296,51 @@ test("tool calls keep why a call was denied: inspection error and the found scri
   const columns = (db.getDb().prepare("PRAGMA table_info(tool_calls)").all() as Array<{ name: string }>).map((c) => c.name);
   assert.ok(["inspect_error", "found_kind", "found_file", "found_value"].every((c) => columns.includes(c)));
 });
+
+test("migration 012 names the rule of older calls only when its effect fits the decision", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const mem = new DatabaseSync(":memory:");
+  migrations.MIGRATIONS.slice(0, 11).forEach((x) => x.up(mem));
+  mem.exec(`DELETE FROM tool_rules;
+    INSERT INTO tool_rules (id, effect, rule, source, created_at) VALUES (1, 'allow', 'Bash(ls)', 'test', 'now');
+    INSERT INTO tool_calls (tool_use_id, tool_name, decision, rule_id) VALUES ('a', 'Bash', 'allowed', 1), ('d', 'Bash', 'denied', 1)`);
+  migrations.MIGRATIONS[11].up(mem);
+  assert.deepEqual(
+    mem
+      .prepare(`SELECT rule FROM tool_calls ORDER BY id`)
+      .all()
+      .map((r) => r.rule),
+    ["Bash(ls)", null]
+  );
+  mem.close();
+});
+
+test("migration 012 keeps the call log and its indexes, and accepts calls that need approval", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const mem = new DatabaseSync(":memory:");
+  mem.exec("PRAGMA foreign_keys = ON");
+  migrations.MIGRATIONS.slice(0, 11).forEach((x) => x.up(mem));
+  const insert = (decision: string) =>
+    mem
+      .prepare(`INSERT INTO tool_calls (tool_use_id, tool_name, decision, found_value) VALUES ('u', 'Bash', ?, 'v')`)
+      .run(decision);
+  const indexes = () =>
+    mem.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tool_calls' ORDER BY name`).all();
+  insert("denied");
+  assert.throws(() => insert("needs_approval"), /CHECK/);
+  const [rows, before] = [mem.prepare(`SELECT * FROM tool_calls`).all(), indexes()];
+
+  migrations.MIGRATIONS[11].up(mem);
+  assert.deepEqual(
+    mem
+      .prepare(`SELECT * FROM tool_calls`)
+      .all()
+      .map((r) => ({ ...r })),
+    rows.map((r) => ({ ...r, rule: null, approval: null, approval_rules: null, approved_at: null }))
+  );
+  assert.deepEqual(indexes(), before);
+  insert("needs_approval");
+  assert.throws(() => insert("other"), /CHECK/);
+  assert.equal(mem.prepare(`SELECT COUNT(*) AS n FROM tool_rules WHERE approval != 'global'`).get()!.n, 0);
+  mem.close();
+});

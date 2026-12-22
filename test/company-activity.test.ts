@@ -73,7 +73,7 @@ const identity = (toolUseId: string) => ({
   toolInput: { command: "cat .env" },
 });
 const finish = (toolUseId: string) =>
-  m.completeCall({ ...identity(toolUseId), toolResult: "secret", resultTokens: 100, resultTokensAfter: 40 });
+  m.completeCall({ ...identity(toolUseId), toolResult: "secret", resultTokens: 100, resultTokensAfter: 40, askPrompt: true });
 
 /** A logged call; allowed calls finish (with result tokens) unless `running`, denied calls never run. */
 function call(decision: "allowed" | "denied" | "would_deny", running = false) {
@@ -210,4 +210,54 @@ test("a cut through an emoji keeps whole characters, counted like the server (co
   const [e] = bodies[0].events;
   assert.equal(e.inspect_error, "e".repeat(255) + "😀");
   assert.equal(e.found_file, "a".repeat(1023) + "😀");
+});
+
+test("a call that needed approval is sent as denied, only when denied calls are shared", async () => {
+  const blocked = (integration: string) => {
+    const toolUseId = `t${++n}`;
+    const approval = { rules: ["Bash(x)"], mode: "ask_developer" as const };
+    m.insertCall({ ...identity(toolUseId), integration, decision: "needs_approval", approval });
+    return toolUseId;
+  };
+  config(true, false);
+  blocked("codex");
+  assert.equal(await m.uploadActivity(), 0);
+  assert.equal(bodies.length, 0);
+
+  config(false, true);
+  const id = blocked("codex");
+  assert.equal(await m.uploadActivity(), 1);
+  assert.deepEqual([bodies[0].events[0].tool_use_id, bodies[0].events[0].decision], [id, "denied"]);
+});
+
+test("a call Claude is still prompting for is not sent as denied; approved, it is sent as allowed", async () => {
+  config(true, true);
+  const approval = { rules: ["Bash(x)"], mode: "ask_developer" as const };
+  const approved = `t${++n}`;
+  m.insertCall({ ...identity(approved), decision: "needs_approval", approval });
+  assert.equal(await m.uploadActivity(), 0);
+  finish(approved);
+  assert.equal(await m.uploadActivity(), 1);
+  assert.deepEqual([bodies[0].events[0].tool_use_id, bodies[0].events[0].decision], [approved, "allowed"]);
+
+  const rejected = `t${++n}`;
+  m.insertCall({ ...identity(rejected), decision: "needs_approval", approval });
+  m.sql(`UPDATE tool_calls SET started_at = ? WHERE tool_use_id = ?`).run(
+    new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    rejected
+  );
+  assert.equal(await m.uploadActivity(), 1);
+  assert.deepEqual([bodies[1].events[0].tool_use_id, bodies[1].events[0].decision], [rejected, "denied"]);
+});
+
+test("a call is sent with the rule that decided it, also after a sync renumbered the rules", async () => {
+  config(false, true);
+  const { importRules } = await import("../src/services/tool-security/rule-files/rule-sets");
+  const rules = (...deny: string[]) => importRules({ groups: [{ id: "g", title: "G", deny }] }, "replace");
+  rules("Bash(git push)");
+  const { id } = m.sql(`SELECT id FROM tool_rules`).get() as { id: number };
+  m.insertCall({ ...identity(`t${++n}`), decision: "denied", ruleId: id });
+  rules("Bash(ls)", "Bash(git push)");
+  assert.equal(await m.uploadActivity(), 1);
+  assert.equal(bodies[0].events[0].rule, "Bash(git push)");
 });

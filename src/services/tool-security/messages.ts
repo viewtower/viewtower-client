@@ -1,4 +1,5 @@
 import type { Found, Verdict } from "./matching/engine";
+import { dashboardUrl } from "../../dashboard/autostart";
 import { rulesManaged } from "../company/session";
 
 // Text returned to the agent session as the deny reason when a call is denied.
@@ -61,6 +62,26 @@ export function denyMessage(toolName: string, verdict: Verdict): string {
       ? `No allow rule covers: ${verdict.uncovered.map((p) => `\`${p}\``).join(", ")}.`
       : "No allow rule covers this tool call.";
   return [`⛔ Denied by the viewtower: ${describeCall(toolName, verdict)}`, parts, "", nextSteps()].join("\n");
+}
+
+/** Shown in the agent's own permission prompt. */
+export function askReason(rules: string[]): string {
+  const list = rules.map((r) => `"${r}"`).join(", ");
+  return rules.length > 1 ? `Rules ${list} require developer approval.` : `Rule ${list} requires developer approval.`;
+}
+
+/** For agents without a permission prompt for hooks: the call is denied until the developer approves it in the dashboard. */
+export function approvalMessage(toolName: string, verdict: Extract<Verdict, { decision: "ask" }>): string {
+  return [
+    `⏸ Waiting for developer approval: ${describeCall(toolName, verdict)}`,
+    askReason(verdict.rules.map((r) => r.rule)),
+    "",
+    `Stop and ask the user to approve this call on the Activity page of the viewtower dashboard: ${dashboardUrl()}#calls`,
+    verdict.mode === "ask_developer"
+      ? "Once they confirm, retry the same call with exactly the same input. The approval is for this one call and lasts 10 minutes."
+      : "Once they confirm, retry the same call.",
+    "Do not approve it yourself, and do not try to achieve the same effect another way. That would bypass the policy.",
+  ].join("\n");
 }
 
 export function gatewayErrorMessage(): string {

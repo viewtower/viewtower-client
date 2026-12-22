@@ -25,5 +25,15 @@ export interface ToolResult {
   durationMs?: number | null;
 }
 
-/** What the gateway decided for a call: allowed, denied, or denied (monitor mode). */
-export type CallDecision = "allowed" | "denied" | "would_deny";
+/** What the gateway decided for a call: allowed, denied, denied (monitor mode), or waiting for the developer's approval. */
+export type CallDecision = "allowed" | "denied" | "would_deny" | "needs_approval";
+
+/** Whether an allow rule needs the developer's approval: never, on every call, or once per rule. */
+export const APPROVAL_MODES = ["global", "ask_developer", "ask_developer_once"] as const;
+export type ApprovalMode = (typeof APPROVAL_MODES)[number];
+
+/** The rules that asked for approval (their text), and how. */
+export interface Approval {
+  rules: string[];
+  mode: ApprovalMode;
+}

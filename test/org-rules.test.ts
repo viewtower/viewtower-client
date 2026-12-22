@@ -544,3 +544,98 @@ test("sync maps the company's tech stacks onto local rules; none means all stack
   assert.equal(m.listRules().find((r) => r.rule === "Bash(ls)")?.tech_stacks, '["npm"]');
   assert.equal(m.listRules().find((r) => r.rule === "Bash(pwd)")?.tech_stacks, null);
 });
+
+/** The company's git rule as the service returns it. */
+const REMOTE_GIT = (approval_mode: string) => [
+  {
+    id: GIT,
+    title: "Git",
+    subtitle: null,
+    rules: [
+      {
+        id: "remote-1",
+        skill: "Bash",
+        command: "git *",
+        comment: "version control",
+        techstack_labels: ["git"],
+        allowed: true,
+        approval_mode,
+      },
+    ],
+  },
+];
+
+test("admin sets the approval mode of a new rule in the organization", async () => {
+  await managedAs(true);
+  const calls = stubFetch((_method, path) => (path.endsWith("/rules") ? [201, {}] : [200, BUNDLE(true)]));
+  const res = await api("POST", "/api/rules", {
+    effect: "allow",
+    rule: "Bash(ls)",
+    approval: "ask_developer_once",
+    groupId: localGroupId(GIT),
+    groupKey: `company-${GIT}`,
+  });
+  globalThis.fetch = realFetch;
+  assert.equal(res.status, 201);
+  assert.equal(calls[0].body.approval_mode, "ask_developer_once");
+});
+
+test("admin changes the approval mode of an org rule; the rest of the rule stays", async () => {
+  await managedAs(true);
+  const calls = stubFetch((method) => [200, method === "GET" ? REMOTE_GIT("global") : BUNDLE(true)]);
+  const res = await api("PATCH", `/api/rules/${localRuleId("Bash(git *)")}`, {
+    ...ruleOf("Bash(git *)"),
+    approval: "ask_developer",
+  });
+  globalThis.fetch = realFetch;
+  assert.equal(res.status, 200);
+  const put = calls.find((c) => c.method === "PUT")!;
+  assert.equal(put.path, "/rules/remote-1");
+  assert.deepEqual(put.body, {
+    skill: "Bash",
+    command: "git *",
+    comment: "version control",
+    techstack_labels: ["git"],
+    allowed: true,
+    approval_mode: "ask_developer",
+  });
+});
+
+test("moving an org rule keeps its approval mode", async () => {
+  await managedAs(true);
+  const calls = stubFetch((method) => [200, method === "GET" ? REMOTE_GIT("ask_developer") : BUNDLE(true)]);
+  await api("PATCH", `/api/rules/${localRuleId("Bash(git *)")}`, {
+    ...ruleOf("Bash(git *)"),
+    groupId: localGroupId(NODE),
+    groupKey: `company-${NODE}`,
+  });
+  globalThis.fetch = realFetch;
+  assert.equal(calls.find((c) => c.method === "PUT")!.body.approval_mode, "ask_developer");
+});
+
+test("a member approves calls and revokes approvals while the company manages the rules, but can't change modes", async () => {
+  await managedAs(false);
+  m.insertCall({
+    sessionId: "s1",
+    project: dir,
+    toolName: "Bash",
+    integration: "codex",
+    toolUseId: "org-approve",
+    toolInput: { command: "git push" },
+    decision: "needs_approval",
+    approval: { rules: ["Bash(git *)"], mode: "ask_developer_once" },
+  });
+  assert.equal((await api("POST", `/api/calls/${m.lastCallId()}/approve`)).status, 200);
+  const list = (await (await api("GET", "/api/approvals")).json()) as Array<{ key: string; rule: string }>;
+  assert.deepEqual(
+    list.map((a) => a.rule),
+    ["Bash(git *)"]
+  );
+  assert.equal((await api("DELETE", `/api/approvals/${list[0].key}`)).status, 200);
+  const res = await api("PATCH", `/api/rules/${localRuleId("Bash(git *)")}`, {
+    ...ruleOf("Bash(git *)"),
+    approval: "ask_developer",
+  });
+  assert.equal(res.status, 403);
+  m.logout();
+});

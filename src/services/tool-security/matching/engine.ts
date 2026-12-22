@@ -1,3 +1,4 @@
+import type { ApprovalMode } from "../../../entities/tool-call";
 import { extractSubject, parseRule, ruleMatches, toolMatches, type MatchContext, type ParsedRule, type Subject } from "./pattern";
 import { normalizeCommand, splitCommand, stripHeredocBodies } from "./shell";
 import { grepToolHit, isDirectory, searchHit, wildcardHit, type GapHit } from "./paths";
@@ -11,6 +12,8 @@ export interface Rule {
   note: string | null;
   /** Title of the rule's group, the policy in plain words. */
   group_title?: string | null;
+  /** Allow rules only; missing means "global" (no approval needed). */
+  approval?: ApprovalMode;
 }
 
 export interface CallContext {
@@ -27,6 +30,8 @@ export interface CallContext {
 export interface PartResult {
   part: string;
   allowedBy: Rule | null;
+  /** Every matching allow rule that needs the developer's approval. */
+  asking: Rule[];
 }
 
 /** A deny hit outside the command text: what the rule matched, and where it was found. */
@@ -38,6 +43,7 @@ export interface Found {
 
 export type Verdict =
   | { decision: "allow"; subject: Subject | null; parts: PartResult[] }
+  | { decision: "ask"; rules: Rule[]; mode: ApprovalMode; subject: Subject | null; parts: PartResult[] }
   | {
       decision: "deny";
       reason: "rule";
@@ -100,10 +106,25 @@ export function denyHit(call: CallContext, rules: Rule[]): Rule | null {
   return verdict.decision === "deny" && verdict.reason === "rule" ? verdict.rule : null;
 }
 
+export const STRICTNESS: Record<ApprovalMode, number> = { global: 0, ask_developer_once: 1, ask_developer: 2 };
+
+/** The rule that asks for the most; the first one on a tie. */
+function strictest(rules: Rule[]): Rule | null {
+  const level = (r: Rule) => STRICTNESS[r.approval ?? "global"];
+  return rules.reduce<Rule | null>((best, r) => (!best || level(r) > level(best) ? r : best), null);
+}
+
+function allowOrAsk(subject: Subject | null, parts: PartResult[]): Verdict {
+  const asking = parts.flatMap((p) => p.asking);
+  const mode = strictest(asking)?.approval;
+  if (!mode) return { decision: "allow", subject, parts };
+  return { decision: "ask", rules: [...new Set(asking.filter((r) => r.approval === mode))], mode, subject, parts };
+}
+
 /**
  * 1. Any deny rule matching the whole command or any part -> deny.
  * 2. Wildcards, recursive searches and script contents that reach a deny rule -> deny.
- * 3. Every part covered by an allow rule -> allow.
+ * 3. Every part covered by an allow rule -> allow, or ask when one of the rules needs the developer's approval.
  * 4. Otherwise -> deny as unlisted.
  */
 export function evaluate(call: CallContext, rules: Rule[]): Verdict {
@@ -122,7 +143,13 @@ export function evaluate(call: CallContext, rules: Rule[]): Verdict {
     // Inspect every affected path; a deny rule wins over an unlisted path.
     const denied =
       verdicts.find((v) => v.decision === "deny" && v.reason === "rule") ?? verdicts.find((v) => v.decision === "deny");
-    return denied ?? { decision: "allow", subject: verdicts[0].subject, parts: verdicts.flatMap((v) => v.parts) };
+    return (
+      denied ??
+      allowOrAsk(
+        verdicts[0].subject,
+        verdicts.flatMap((v) => v.parts)
+      )
+    );
   }
   const compiled = compile(rules);
   const denies = compiled.filter((r) => r.rule.effect === "deny");
@@ -149,10 +176,14 @@ export function evaluate(call: CallContext, rules: Rule[]): Verdict {
 
   const matches = (r: CompiledRule, candidate: string | null) => ruleMatches(r.parsed, call.toolName, subject, candidate, ctx);
 
-  const partResults: PartResult[] = (onlySyntax ? [] : parts.length ? parts : [null]).map((part) => ({
-    part: part ?? call.toolName,
-    allowedBy: allows.find((r) => matches(r, part))?.rule ?? null,
-  }));
+  const partResults: PartResult[] = (onlySyntax ? [] : parts.length ? parts : [null]).map((part) => {
+    const matched = allows.filter((r) => matches(r, part)).map((r) => r.rule);
+    return {
+      part: part ?? call.toolName,
+      allowedBy: strictest(matched),
+      asking: matched.filter((r) => STRICTNESS[r.approval ?? "global"] > 0),
+    };
+  });
 
   for (const candidate of denyCandidates) {
     const hit = denies.find((r) => matches(r, candidate));
@@ -166,7 +197,7 @@ export function evaluate(call: CallContext, rules: Rule[]): Verdict {
 
   const uncovered = partResults.filter((p) => !p.allowedBy).map((p) => p.part);
   if (uncovered.length === 0) {
-    return { decision: "allow", subject, parts: partResults };
+    return allowOrAsk(subject, partResults);
   }
   return { decision: "deny", reason: "unlisted", uncovered, subject, parts: partResults };
 }

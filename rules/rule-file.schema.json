@@ -23,7 +23,7 @@
       "description": "Older format without groups: rules that let tool calls through. Imported into one group."
     },
     "deny": {
-      "$ref": "#/$defs/ruleList",
+      "$ref": "#/$defs/denyRuleList",
       "description": "Older format without groups: rules that block tool calls. Imported into one group."
     }
   },
@@ -52,12 +52,19 @@
           "description": "Set to false to keep the group but switch all its rules off."
         },
         "allow": { "$ref": "#/$defs/ruleList", "description": "Rules that let tool calls through." },
-        "deny": { "$ref": "#/$defs/ruleList", "description": "Rules that block tool calls. They always win over allow rules." }
+        "deny": {
+          "$ref": "#/$defs/denyRuleList",
+          "description": "Rules that block tool calls. They always win over allow rules."
+        }
       }
     },
     "ruleList": {
       "type": "array",
       "items": { "$ref": "#/$defs/rule" }
+    },
+    "denyRuleList": {
+      "$ref": "#/$defs/ruleList",
+      "items": { "not": { "required": ["approval"] } }
     },
     "rule": {
       "type": "object",
@@ -88,6 +95,11 @@
           "items": { "type": "string", "minLength": 1 },
           "description": "Tech stacks the rule is for, e.g. [\"npm\"]. \"general\" or no list means all. Allow rules of stacks switched off in the dashboard are ignored; a rule with several stacks stays active while any one of them is on. Deny rules always apply.",
           "examples": [["general"], ["npm"], ["java", "maven"]]
+        },
+        "approval": {
+          "enum": ["global", "ask_developer", "ask_developer_once"],
+          "default": "global",
+          "description": "Allow rules only: whether the developer must approve the call. \"global\" never asks, \"ask_developer\" asks every time, \"ask_developer_once\" asks once and remembers the approval on this machine."
         }
       }
     }

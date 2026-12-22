@@ -9,6 +9,7 @@ import { promptContext } from "./008-prompt-context";
 import { ruleTechStacks } from "./009-rule-tech-stacks";
 import { activitySynced } from "./010-activity-synced";
 import { denyDetails } from "./011-deny-details";
+import { ruleApproval } from "./012-rule-approval";
 import type { Migration } from "./types";
 
 /** All migrations, in order. Append new ones at the end; never reorder or edit released ones. */
@@ -24,4 +25,5 @@ export const MIGRATIONS: Migration[] = [
   ruleTechStacks,
   activitySynced,
   denyDetails,
+  ruleApproval,
 ];

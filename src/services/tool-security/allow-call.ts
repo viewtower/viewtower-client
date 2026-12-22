@@ -25,7 +25,7 @@ export type AllowOptions =
 /** Evaluates the call against the current rules (they may have changed since it ran). */
 export function allowOptions(call: CallRef): AllowOptions {
   const verdict = evaluateCall(call.toolName, call.toolInput, call.cwd);
-  if (verdict.decision === "allow") return { state: "allowed" };
+  if (verdict.decision !== "deny") return { state: "allowed" };
   if (verdict.reason === "rule") {
     const r = verdict.rule;
     return {

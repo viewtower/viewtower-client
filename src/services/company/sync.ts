@@ -1,5 +1,6 @@
 import { transaction } from "../../storage/database";
 import { getSetting, setSetting } from "../../storage/tables/settings";
+import { APPROVAL_MODES, type ApprovalMode } from "../../entities/tool-call";
 import { logError } from "../../helpers/errors";
 import type { Integration } from "../../integrations";
 import { writeOrgContent } from "../../integrations/org-content";
@@ -31,7 +32,7 @@ export interface CompanyConfig {
 
 // Bump when the client starts reading a new bundle field: an upgraded client then fetches the full bundle once
 // instead of reporting its version as current.
-const BUNDLE_FORMAT = "4";
+const BUNDLE_FORMAT = "5";
 
 export interface OrgSkill {
   name: string;
@@ -60,6 +61,8 @@ export interface SyncBundle {
       comment: string | null;
       techstack_labels?: string[];
       allowed: boolean;
+      // Missing on older servers: global.
+      approval_mode?: string;
     }>;
   }>;
   // Missing on older servers, empty when the company turned the type off.
@@ -91,6 +94,9 @@ export function orgContent(bundle: Pick<SyncBundle, "skills" | "mcp_servers">) {
   };
 }
 
+/** An approval mode this client doesn't know asks every time: it must not turn into a silent allow. */
+const approvalOf = (mode: string): ApprovalMode => APPROVAL_MODES.find((m) => m === mode) ?? "ask_developer";
+
 /** Server rule groups as a rule file. Rules the gateway can't parse are skipped (and logged), not fatal. */
 export function toRuleFile(bundle: SyncBundle): RuleFile {
   return {
@@ -113,6 +119,7 @@ export function toRuleFile(bundle: SyncBundle): RuleFile {
           rule,
           ...(r.comment ? { note: r.comment } : {}),
           ...(stacks.length ? { techStacks: stacks } : {}),
+          ...(r.allowed && r.approval_mode ? { approval: approvalOf(r.approval_mode) } : {}),
         });
       }
       return {

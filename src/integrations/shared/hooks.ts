@@ -11,7 +11,7 @@ export async function runIntegrationHook(phase: string, integration: Integration
   if (phase === "pre") {
     let outcome;
     try {
-      outcome = beforeToolCall(integration.toToolCall(await readHookInput()));
+      outcome = beforeToolCall(integration.toToolCall(await readHookInput()), integration.capabilities);
     } catch (err) {
       outcome = beforeToolCallFailed(err);
     }

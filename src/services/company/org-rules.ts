@@ -1,3 +1,4 @@
+import type { ApprovalMode } from "../../entities/tool-call";
 import { integrationFor } from "../../integrations";
 import * as groupTable from "../../storage/tables/rule-groups";
 import * as ruleTable from "../../storage/tables/tool-rules";
@@ -17,6 +18,8 @@ interface RemoteRule {
   comment: string | null;
   techstack_labels: string[];
   allowed: boolean;
+  // Missing on older servers.
+  approval_mode?: string;
 }
 
 interface RemoteGroup {
@@ -66,7 +69,8 @@ export async function addOrgRules(
   localGroupId: number | null,
   groupKey: unknown,
   note: string | null,
-  techStacks: string[] | null = null
+  techStacks: string[] | null = null,
+  approval: ApprovalMode = "global"
 ): Promise<{ rules: string[]; synced: boolean }> {
   const group = targetUuid(localGroupId, groupKey);
   // "general" means all stacks; the portal never stores it as a label.
@@ -78,7 +82,14 @@ export async function addOrgRules(
       await request(
         "POST",
         `/rule-groups/${group}/rules`,
-        { skill: tool, command: pattern, comment: note, techstack_labels: labels, allowed: effect === "allow" },
+        {
+          skill: tool,
+          command: pattern,
+          comment: note,
+          techstack_labels: labels,
+          allowed: effect === "allow",
+          ...(approval !== "global" ? { approval_mode: approval } : {}),
+        },
         true
       );
       added++;
@@ -120,13 +131,13 @@ export async function removeOrgRule(localRuleId: number, expected: ExpectedRule)
   return { synced: await synced() };
 }
 
-export async function moveOrgRule(
+/** Moves an org rule to another company group and/or changes its approval mode. */
+export async function updateOrgRule(
   localRuleId: number,
   expected: ExpectedRule,
-  targetLocalGroupId: number,
-  targetKey: unknown
+  patch: { groupId?: number; groupKey?: unknown; approval?: ApprovalMode }
 ): Promise<{ synced: boolean }> {
-  const target = uuidOf(targetLocalGroupId, targetKey);
+  const target = patch.groupId === undefined ? undefined : uuidOf(patch.groupId, patch.groupKey);
   const rule = await remoteRule(localRuleId, expected);
   await request(
     "PUT",
@@ -137,6 +148,7 @@ export async function moveOrgRule(
       comment: rule.comment,
       techstack_labels: rule.techstack_labels,
       allowed: rule.allowed,
+      approval_mode: patch.approval ?? rule.approval_mode,
       group_id: target,
     },
     true

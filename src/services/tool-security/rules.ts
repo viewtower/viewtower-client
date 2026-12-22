@@ -1,7 +1,9 @@
 import { homedir } from "node:os";
+import type { ApprovalMode } from "../../entities/tool-call";
 import { currentUser } from "../../helpers/user";
 import { disabledStacks, features } from "../settings";
 import * as groupTable from "../../storage/tables/rule-groups";
+import { approvalKey, listApprovals } from "../../storage/tables/rule-approvals";
 import * as ruleTable from "../../storage/tables/tool-rules";
 import { evaluate, type Rule, type Verdict } from "./matching/engine";
 import { parseRule } from "./matching/pattern";
@@ -80,17 +82,31 @@ export function addRule(
   note: string | null,
   source: string,
   group?: number | string | null,
-  techStacks: string[] | null = null
+  techStacks: string[] | null = null,
+  approval: ApprovalMode = "global"
 ): number {
   parseRule(rule); // validates, throws on malformed input
   const groupId = resolveGroup(group);
-  const id = ruleTable.insertRule({ effect, rule: rule.trim(), note, source, createdBy: currentUser(), groupId, techStacks });
+  const id = ruleTable.insertRule({
+    effect,
+    rule: rule.trim(),
+    note,
+    source,
+    createdBy: currentUser(),
+    groupId,
+    techStacks,
+    approval,
+  });
   if (id === null) throw new Error(`The ${effect} rule ${rule.trim()} already exists.`);
   return id;
 }
 
 export function setRuleEnabled(id: number, enabled: boolean): boolean {
   return ruleTable.setRuleEnabled(id, enabled);
+}
+
+export function setRuleApproval(id: number, approval: ApprovalMode): boolean {
+  return ruleTable.setRuleApproval(id, approval);
 }
 
 export function moveRule(id: number, group: number | string): boolean {
@@ -136,9 +152,17 @@ export function setRuleSource(source: RuleSource): void {
   activeRuleSource = source;
 }
 
+/** An "ask once" rule the developer approved counts as a plain allow rule. */
+function withSavedApprovals(rules: Rule[]): Rule[] {
+  const approved = new Set(listApprovals().map((a) => a.key));
+  return rules.map((r) =>
+    r.approval === "ask_developer_once" && approved.has(approvalKey(r.rule, r.approval)) ? { ...r, approval: "global" } : r
+  );
+}
+
 export function evaluateCall(toolName: string, toolInput: unknown, cwd: string): Verdict {
   return evaluate(
     { toolName, toolInput, cwd, home: homedir(), inspectScripts: features().scriptInspection },
-    activeRuleSource.loadRules()
+    withSavedApprovals(activeRuleSource.loadRules())
   );
 }
